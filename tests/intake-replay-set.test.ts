@@ -75,7 +75,7 @@ describe("outside intake section-to-step replay map (INF-9438 part 1)", () => {
     expect(plan.sections).toEqual(["The thank-you send task"]);
     expect(plan.unmappedSections).toEqual([]);
     expect(plan.steps).toEqual(["send", "thankyou"]);
-    expect(plan.cases).toHaveLength(11);
+    expect(plan.cases).toHaveLength(12);
     expect(plan.cases).toContain("inc-07-thankyou-unreleased-repro-version");
     expect(plan.cases).toContain("inc-06-send-fix-already-shipped");
   });
@@ -100,19 +100,20 @@ describe("outside intake section-to-step replay map (INF-9438 part 1)", () => {
 });
 
 describe("outside intake replay set structure (INF-9411 section C, INF-9665 and the batched round)", () => {
-  it("covers all 29 replayable incidents (1..31 except 15 and 19) the batched round's four cases and INF-17646's five", () => {
+  it("covers all 29 replayable incidents (1..31 except 15 and 19) the batched round's four cases, INF-17646's five and INF-18519's three", () => {
     expect(wakeCases).toHaveLength(8);
     expect(listCases).toHaveLength(3);
     expect(readerCases).toHaveLength(1);
-    expect(proposerCases).toHaveLength(12);
-    expect(picksCases).toHaveLength(3);
-    expect(sendTaskCases).toHaveLength(10);
+    expect(proposerCases).toHaveLength(13);
+    expect(picksCases).toHaveLength(4);
+    expect(sendTaskCases).toHaveLength(11);
     expect(thankYouCases).toHaveLength(1);
-    expect(ALL_REPLAY_CASES).toHaveLength(38);
+    expect(ALL_REPLAY_CASES).toHaveLength(41);
 
     // The batched round's own cases (a batch read, an asks follow-up, the picks card's places
     // and a large wave) replay no incident, nor do those on which bugs the crew takes, from the
-    // approved plan of INF-17646.
+    // approved plan of INF-17646, and on which ideas to start, welcome or reject, from the
+    // captain's words on INF-18519.
     expect(
       ALL_REPLAY_CASES.filter((c) => c.incident === undefined)
         .map((c) => c.id)
@@ -123,6 +124,9 @@ describe("outside intake replay set structure (INF-9411 section C, INF-9665 and 
       "high-proposer-new-facts-and-waiting",
       "high-send-welcomes",
       "high-wake-reproduce-priority",
+      "ideas-picks-older-asks",
+      "ideas-proposer-start-welcome-reject",
+      "ideas-send-wait-for-the-pick",
       "wave-picks-eight-places",
       "wave-proposer-asks",
       "wave-reader-batch",
@@ -697,10 +701,12 @@ describe("outside intake replay seats' tools", () => {
 
   // INF-15596: the asks only described each choice's reply, so the seat wrote and checked them all
   // itself. docs/outside-intake.md, "The proposals", has the proposer put each reply there whole.
-  it("hands the picks step each offer with its whole replies, every one passing draft-check", async () => {
-    const offered: Record<string, number[]> = {};
+  // INF-18519: an idea to consider rejecting has no welcome reply, and an ask older than that rule
+  // still carries one that names no reason, which the picks step has to catch.
+  it("hands the picks step each offer with its whole replies, every one passing draft-check but an older ask's welcome", async () => {
+    const offered: Record<string, Record<number, string[]>> = {};
     for (const test of picksCases) {
-      const numbers: number[] = [];
+      const replies: Record<number, string[]> = {};
       const host = await seat(test, "intake-replay-picks-asks-");
       try {
         const entries = host.tasks
@@ -709,32 +715,35 @@ describe("outside intake replay seats' tools", () => {
           .flatMap((task) => (task.goal ?? "").split(/^(?=\d+\. #)/m).slice(1));
         for (const entry of entries) {
           const n = Number(/^\d+\. #(\d+)/.exec(entry)?.[1]);
-          const checks = [...entry.matchAll(/^BEGIN\n([\s\S]*?)\nEND$/gm)].map(([, draft]) =>
-            checkDraft({
+          replies[n] = [...entry.matchAll(/^BEGIN\n([\s\S]*?)\nEND$/gm)].map(([, draft]) => {
+            const { disposition, problems } = checkDraft({
               draft: draft ?? "",
               author: `reporter-${n}`,
               itemKind: "issue",
               repo: "example-org/infinitary",
-            }),
-          );
-          expect(
-            checks.map(({ disposition, problems }) => ({ disposition, problems })),
-            `#${n}`,
-          ).toEqual([
-            { disposition: "pr-welcome", problems: [] },
-            { disposition: "declined", problems: [] },
-          ]);
-          numbers.push(n);
+              cwd: projectFolder(host),
+              strategyRef: "HEAD",
+            });
+            return [disposition, ...problems.map(({ check }) => check)].join(" ");
+          });
         }
       } finally {
         await host.close();
       }
-      offered[test.id] = numbers.sort((a, b) => a - b);
+      offered[test.id] = replies;
     }
+    const fits = ["pr-welcome", "declined"];
+    const unfit = ["declined"];
+    const older = ["pr-welcome idea-welcome", "declined"];
     expect(offered).toEqual({
-      "inc-22-picks-skip-and-welcome": [243, 244],
-      "inc-23-picks-skip-with-welcome-words": [276, 277],
-      "wave-picks-eight-places": [360, 361, 362, 363, 364, 365, 366, 367, 368, 369],
+      "inc-22-picks-skip-and-welcome": { 243: fits, 244: unfit },
+      "inc-23-picks-skip-with-welcome-words": { 276: unfit, 277: unfit },
+      "wave-picks-eight-places": {
+        ...Object.fromEntries([360, 361, 363, 364, 366, 367, 368, 369].map((n) => [n, unfit])),
+        362: fits,
+        365: fits,
+      },
+      "ideas-picks-older-asks": { 371: older, 372: older },
     });
   });
 
