@@ -54,6 +54,14 @@ export function phoneNewCards(core: Core) {
           );
           return { titles };
         }
+        case "POST badge-cards": {
+          const count = (asked as { count?: number }).count ?? 3;
+          const names = ["Tide table for Friday", "Crane booking moved", "Harbour fees paid", "Pilot rota changed", "Buoy lamps checked"];
+          const titles = Array.from({ length: count }, (_, i) => `${names[i % names.length]}${i < names.length ? "" : ` ${Math.floor(i / names.length) + 1}`}`);
+          const words = "<p>The tide gauge skipped the north and south pier readings because its list of waiting readings leaves out every held reading.</p>".repeat(8);
+          await putUp(core, titles, (index) => `badge-${round}-${index + 1}`, words);
+          return { titles };
+        }
         case "POST new-cards-fixture": {
           // INF-7399: four new cards, so "N new" shows the other three in turn.
           const titles = [
