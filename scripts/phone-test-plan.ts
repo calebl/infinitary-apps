@@ -127,7 +127,8 @@ export const PHONE_PARTS = [
   // INF-7472: the first mate stays where the captain dragged the crew scene as each card closes.
   { name: "scene-drift", test: "testFirstMateStaysWhereDraggedAfterCards", photos: false },
   // INF-7399: "N new" shows each new card once and stops, and a sighting the computer refused goes again once back in reach.
-  { name: "cards-new", test: "testBadgeLook", photos: false, devices: ["ipad"], why: "the badge's pictures on both" },
+  { name: "cards-new", test: "testNewCardsWalk", photos: false, devices: ["duo"], hinge: "open", why: "the report came from an iPhone Duo, and open like a book it draws the pager and its N new in the foot across both screens" },
+  { name: "badge-look", test: "testBadgeLook", photos: false, devices: ["ipad"], why: "the badge's pictures on both" },
   // INF-6388: a card from an unsafe data reader says a link or request on it may come from a stranger.
   { name: "cards-reader", test: "testReaderCardUnsafeLine", photos: false },
   // The plain edges beside Home's shown card stand at its height after a page turn, a swipe and a pick from the menu.

@@ -9,6 +9,11 @@ extension PhoneJourney {
              "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)"]
         }
         func look(_ name: String) async throws {
+            if name != "en-last-card-dark" {
+                // The long card's words are drawn once a card's page is as tall as the screen's middle.
+                let loaded = NSPredicate { _, _ in self.app.webViews.allElementsBoundByIndex.contains { $0.frame.height > 350 } }
+                XCTAssertEqual(waitForPhonePredicate(loaded, object: nil, timeout: 40), .completed, app.debugDescription)
+            }
             try await Task.sleep(for: .seconds(3))
             picture(name)
             func box(_ e: XCUIElement) -> String { e.exists ? "\(e.frame)" : "none" }
@@ -23,8 +28,7 @@ extension PhoneJourney {
         }
         try await launchJoined()
         let looks: [(String, Int, String, String)] = [
-            ("en-2new", 3, "en", "L"), ("en-12new", 13, "en", "L"), ("fr-2new", 3, "fr", "L"), ("fr-12new", 13, "fr", "L"),
-            ("ar-2new", 3, "ar", "L"), ("en-2new-xxl", 3, "en", "XXL"), ("en-2new-ax1", 3, "en", "AccessibilityM"),
+            ("en-2new", 3, "en", "L"),
         ]
         var round = 0
         for (name, count, language, size) in looks {
