@@ -2,7 +2,11 @@ import { sessionFilesIn } from "../storage/sessionReader";
 import type { TaskEvent } from "../storage/taskEventStore";
 import type { TaskRecord } from "../storage/taskRecords";
 import type { TaskReference, TaskReferenceKind } from "../storage/taskReferenceStore";
-import { conversationOf, type TaskSession } from "../storage/taskSessionStore";
+import {
+  conversationOf,
+  type MovedTaskSession,
+  type TaskSession,
+} from "../storage/taskSessionStore";
 import type { TaskExportBundle } from "./taskExport";
 import type { TaskService } from "./taskService";
 import { splitReferences } from "./taskService";
@@ -51,6 +55,19 @@ export class TaskArchive {
    */
   recordedConversation(id: string): string | null {
     return this.writer.store.execution.get(id).conversation;
+  }
+
+  /** One provider's conversations of every task that ran on more than one computer. */
+  movedSessions(provider: string): MovedTaskSession[] {
+    return this.writer.conversations.ofMovedTasks(provider);
+  }
+
+  /** The conversations a task's next open can resume: the one its record names, and its builder's and repair's. */
+  resumableConversations(id: string): string[] {
+    const { sessionFile, conversations: lane } = this.writer.store.execution.get(id);
+    return [sessionFile, lane?.builder.token, lane?.repair?.token].flatMap((token) =>
+      token ? [conversationOf(token)] : [],
+    );
   }
 
   /** A task's basis, branch source and earlier attempt as recorded, for record export. */
