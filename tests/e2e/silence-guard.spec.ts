@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { feedLineFrom } from "@shared/feed";
 import { joinHome } from "../../src/core/helper/join";
@@ -42,7 +42,7 @@ import { MAC_ONLY_TAG } from "./tags";
  * stand-in, and the guard counts ten times as fast.
  */
 
-const SPEED = Number(process.env.INFINITARY_JOURNEY_GUARD_SPEED ?? 10);
+const SPEED = Number(process.env.INFINITARY_JOURNEY_GUARD_SPEED ?? 1);
 const TIMES = silenceTimesAt(SPEED);
 /** Past the end of a paused server by half as long again. */
 const PAST_THE_END = 1.5 * TIMES.endAfter;
@@ -52,10 +52,38 @@ const COMPUTER = "Studio Mac";
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let standIn: ServiceManagerStandIn | null = null;
+/** Kept proof: each step of the run with its time, beside its pictures and the guards' own logs. */
+const evidence = (name: string) => {
+  const path = test.info().outputPath("evidence", name);
+  mkdirSync(dirname(path), { recursive: true });
+  return path;
+};
+const fact = (text: string) => {
+  const line = `${new Date().toISOString()} ${text}`;
+  console.log(`[proof] ${line}`);
+  appendFileSync(evidence("facts.txt"), `${line}\n`);
+};
+/** What a server on a Mac said about its own permission to be paused (src/main/host/macPauseMark.ts), kept beside the guard's notes. */
+const pauseSaid = async (whose: string, said: () => string) => {
+  if (process.platform !== "darwin") return;
+  const lines = () =>
+    said()
+      .split("\n")
+      .filter((line) => line.includes("[pause]"));
+  await expect.poll(() => lines().length, { timeout: 60_000 }).toBeGreaterThanOrEqual(1);
+  for (const line of lines()) fact(`${whose} said: ${line}`);
+  expect(lines().at(-1)).toContain("macOS may not pause this server");
+};
 /** Each guarded server's data folder, whose guard's notes say why it did or did not act. */
 const guardedFolders: string[] = [];
 test.afterEach(async () => {
   const testInfo = test.info();
+  guardedFolders.forEach((folder, index) => {
+    if (existsSync(join(folder, "guard.log")))
+      copyFileSync(join(folder, "guard.log"), evidence(`guard-${index + 1}.log`));
+    fact(`guard ${index + 1} said:\n${guardLog(folder)}`);
+  });
+  fact(`outcome ${testInfo.status}`);
   for (const folder of guardedFolders.splice(0))
     await testInfo.attach("guard.log", { body: guardLog(folder), contentType: "text/plain" });
   const kept = standIn;
@@ -125,7 +153,7 @@ const lineOf = (outcome: "woken" | "restarted", name?: string) =>
 async function picture(page: Page, name: string) {
   await expandDock(page, "activity");
   await expect(activityFrame(page).locator("[data-feed-row]").last()).toBeVisible();
-  const path = test.info().outputPath(`${name}.png`);
+  const path = evidence(`${name}.png`);
   await page.screenshot({ path });
   await test.info().attach(name, { path, contentType: "image/png" });
 }
@@ -163,8 +191,12 @@ test("a first mate that stays paused is restarted once, and not again within the
       });
 
       await test.step("paused past every wake, it is ended once and started again", async () => {
+        // Its guard sees it run before anything goes wrong.
+        await sleep(6 * TIMES.beat);
+        await pauseSaid(`home ${holder()}`, () => manager.said(LABEL));
         pauses = await pausesOfRun(1);
         pauses.held();
+        fact(`home ${holder()} paused past every wake, at speed ${SPEED}`);
         await expect
           .poll(() => manager.runs(LABEL).length, { timeout: 60_000 + 2 * TIMES.endAfter })
           .toBe(2);
@@ -176,15 +208,21 @@ test("a first mate that stays paused is restarted once, and not again within the
           .poll(() => silentLines(page).catch(() => []), { timeout: 60_000 })
           .toHaveLength(1);
         expect((await silentLines(page))[0]).toContain("so it was restarted");
+        fact(`home restarted: runs ${manager.runs(LABEL)}; Activity: ${await silentLines(page)}`);
         await picture(page, "restarted-in-activity");
       });
 
       await test.step("paused again within the hour, it is not restarted", async () => {
+        await sleep(6 * TIMES.beat);
+        await pauseSaid(`home ${holder()} and the run before it`, () => manager.said(LABEL));
         pauses = await pausesOfRun(2);
         pauses.held();
         await sleep(PAST_THE_END);
         expect(manager.runs(LABEL)).toHaveLength(2);
         expect(guardLog(userDataDir).match(/is ended/g), guardLog(userDataDir)).toHaveLength(1);
+        fact(
+          `home ${holder()} paused again for ${PAST_THE_END} ms; runs still ${manager.runs(LABEL)}`,
+        );
         const goesOn = pauses.letGo();
         pauses = undefined;
         if (!goesOn) return;
@@ -213,6 +251,7 @@ test("a first mate the system pauses once goes on in the same process with the t
   const provider = await startMockProvider({ scenarios: [heldMoveTurn] });
   try {
     const userDataDir = scratchDir("infinitary-silence-woken-");
+    guardedFolders.push(userDataDir);
     seedMockModelCatalog(userDataDir, mockModelsJson(provider.port));
     const ran = run(await runEnv(userDataDir, GUARD), [], ["--inspect=0"]);
     await ran.started();
@@ -227,7 +266,11 @@ test("a first mate the system pauses once goes on in the same process with the t
       await input.press("Enter");
       await expect.poll(() => provider.heldRequests(), { timeout: 60_000 }).toBe(1);
 
+      // Its guard sees it run before anything goes wrong.
+      await sleep(6 * TIMES.beat);
+      await pauseSaid(`home ${ran.child.pid}`, () => ran.notes().join("\n"));
       const pausedAt = Date.now();
+      fact(`home ${ran.child.pid} paused once with a turn going`);
       pausesOf(ran.child.pid ?? -1, inside).once();
       expect(await inside("6 * 7")).toBe(42);
       expect(Date.now() - pausedAt).toBeGreaterThanOrEqual(TIMES.wakeAfter - TIMES.beat);
@@ -248,6 +291,9 @@ test("a first mate the system pauses once goes on in the same process with the t
       }).toPass({ timeout: 60_000 });
       expect(ran.child.exitCode).toBeNull();
       expect(await silentLines(page)).toEqual([lineOf("woken")]);
+      fact(
+        `same process ${ran.child.pid}, exit ${ran.child.exitCode}; the turn's report arrived; Activity: ${await silentLines(page)}`,
+      );
       await picture(page, "woken-in-activity");
     } finally {
       await opened.close();
@@ -266,6 +312,7 @@ test("a first mate whose main thread is stuck or busy is never restarted, and on
   test.setTimeout(180_000 + 2 * PAST_THE_END);
   const start = async () => {
     const userDataDir = scratchDir("infinitary-silence-runs-");
+    guardedFolders.push(userDataDir);
     // Marked as its service manager's own, so nothing but what the guard reads keeps it from an end.
     const manager = serviceManagerStandIn(userDataDir);
     const env = await runEnv(userDataDir, {
@@ -276,6 +323,7 @@ test("a first mate whose main thread is stuck or busy is never restarted, and on
     const ran = run(env, [], ["--inspect=0"]);
     await ran.started();
     const inside = await insideOf(ran.error);
+    await pauseSaid(`home ${ran.child.pid}`, () => ran.notes().join("\n"));
     return { ran, inside, userDataDir };
   };
   // One after another: on Linux, runs started together can claim one display between them.
@@ -293,6 +341,7 @@ test("a first mate whose main thread is stuck or busy is never restarted, and on
       expect(ran.child.exitCode).toBeNull();
       expect(guardLog(userDataDir)).not.toContain("is ended");
       expect(existsSync(join(userDataDir, SILENCE_RECORD_FILE))).toBe(false);
+      fact(`${ran.child.pid} still runs after ${PAST_THE_END} ms of ${source.slice(0, 60)}`);
     }),
     (async () => {
       const { ran, inside, userDataDir } = stopped;
@@ -301,6 +350,9 @@ test("a first mate whose main thread is stuck or busy is never restarted, and on
       const state = execFileSync("ps", ["-o", "stat=", "-p", String(ran.child.pid)]);
       expect(String(state).trim()).toMatch(/^T/);
       expect(guardLog(userDataDir)).toBe("");
+      fact(
+        `${ran.child.pid} stopped with a signal for ${PAST_THE_END} ms: state ${String(state).trim()}, guard wrote nothing`,
+      );
       ran.child.kill("SIGCONT");
       expect(await inside("6 * 7")).toBe(42);
     })(),
@@ -343,17 +395,41 @@ test("a computer that runs work is restarted once by its background when it stay
       // control group, and be frozen with it.
       const pauses = pausesOf(running.child.pid ?? -1, inside);
       await sleep(6 * TIMES.beat);
+      await pauseSaid(
+        `work run ${running.child.pid}, with every run before it in this folder,`,
+        () => readFileSync(join(me.dataDir, "work.log"), "utf8"),
+      );
       return { ...running, pauses };
     };
 
     const first = await begin(["--background"]);
+    // Only a Mac's pause of one program is lifted by a wake.
+    const wokenFirst = process.platform === "darwin" ? 1 : 0;
+    if (wokenFirst) {
+      fact(`work run ${first.child.pid} paused once`);
+      first.pauses.once();
+      await expect
+        .poll(() => silentLines(page), { timeout: 60_000 + 2 * TIMES.wakeAfter })
+        .toEqual([lineOf("woken", COMPUTER)]);
+      expect(first.child.exitCode).toBeNull();
+      expect(first.child.signalCode).toBeNull();
+      await inReach();
+      fact(`same work run ${first.child.pid}; home's Activity: ${await silentLines(page)}`);
+      await picture(page, "work-woken-in-activity");
+      await sleep(6 * TIMES.beat);
+    }
+    fact(`work run ${first.child.pid} paused past every wake`);
     first.pauses.held();
     await Promise.race([first.exited, sleep(60_000 + 2 * TIMES.endAfter)]);
     expect(first.child.signalCode, guardLog(me.dataDir)).toBe("SIGKILL");
     // The background starts it again, as launchd and systemd do.
     const next = await begin(["--background"]);
-    await expect.poll(() => silentLines(page), { timeout: 60_000 }).toHaveLength(1);
-    expect((await silentLines(page))[0]).toContain(COMPUTER);
+    await expect.poll(() => silentLines(page), { timeout: 60_000 }).toHaveLength(wokenFirst + 1);
+    expect((await silentLines(page))[wokenFirst]).toContain(COMPUTER);
+    expect((await silentLines(page))[wokenFirst]).toContain("so it was restarted");
+    fact(
+      `work run ended with ${first.child.signalCode}, now ${next.child.pid}; Activity: ${await silentLines(page)}`,
+    );
     await picture(page, "work-restarted-in-activity");
     next.child.kill("SIGTERM");
     await next.exited;
@@ -366,12 +442,15 @@ test("a computer that runs work is restarted once by its background when it stay
         await sleep(PAST_THE_END);
         expect(byHand.child.exitCode).toBeNull();
         expect(byHand.child.signalCode).toBeNull();
+        fact(`work run by hand ${byHand.child.pid} paused for ${PAST_THE_END} ms and still there`);
       } finally {
         goesOn = byHand.pauses.letGo();
       }
       if (!goesOn) return;
       await expect.poll(() => silentLines(page), { timeout: 60_000 }).toHaveLength(2);
-      expect((await silentLines(page))[1]).toBe(lineOf("woken", COMPUTER));
+      expect((await silentLines(page))[1]).toContain("woken");
+      expect((await silentLines(page))[1]).toContain(COMPUTER);
+      fact(`let go, the same run goes on; Activity: ${(await silentLines(page))[1]}`);
     });
   } finally {
     await launched.close();

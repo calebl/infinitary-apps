@@ -422,7 +422,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
       - name: Keep the failed journeys' evidence
-        if: ${{ always() && steps.e2e.outcome == 'failure' }}
+        if: ${{ always() && steps.e2e.outcome != 'skipped' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: journeys-failures
