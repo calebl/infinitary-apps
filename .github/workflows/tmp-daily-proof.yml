@@ -1,0 +1,56 @@
+name: tmp-daily-proof
+on:
+  push:
+    branches: [tmp/daily-phone-run]
+permissions:
+  contents: read
+jobs:
+  chain:
+    name: Manual request · Read the stand-in daily run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - env:
+          RUNS_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 60); do
+            RUN=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/phone-daily.yml/runs?head_sha=$GITHUB_SHA" --jq '.workflow_runs[0].id // empty' || true)
+            [ -n "$RUN" ] && break; sleep 5
+          done
+          export RUN
+          at() { for i in $(seq 90); do s=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq '"\(.run_attempt) \(.status)"'); [ "$s" = "$1 completed" ] && return; sleep 10; done; }
+          at 1; ATTEMPT=1 node scripts/phone-daily.ts result; echo "== exit $?"
+          at 2; code=0; ATTEMPT=2 node scripts/phone-daily.ts result || code=$?; echo "== exit $code"
+          [ "$code" = 1 ]
+  tests:
+    name: Manual request · Break and repeat the daily run tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: f682461236a1f6024ea7ef147089f36c2b740248
+      - uses: ./.github/actions/pnpm
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          path: probe
+          sparse-checkout: tmp-breaks.mjs
+          sparse-checkout-cone-mode: false
+      - run: mv probe/tmp-breaks.mjs ../breaks.mjs && rm -rf probe && node ../breaks.mjs
