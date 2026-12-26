@@ -369,6 +369,9 @@ async function runOnDevice(
     output = await adbThroughDrop(watch, "shell", `cat ${DEVICE_RUN}/instrument.txt`);
     const bridge = await adbAsync(["shell", `cat ${DEVICE_RUN}/bridge.log`]);
     if (bridge.status === 0) writeFileSync(join(kept, "bridge.log"), bridge.stdout);
+    const copied = await adbAsync(["shell", `su 0 sh -c 'cp -r /data/media/0/Android/data/${PACKAGE}/files/journey-pictures ${DEVICE_RUN}/pictures && chmod -R 777 ${DEVICE_RUN}/pictures'`]);
+    const pulled = await adbAsync(["pull", `${DEVICE_RUN}/pictures`, join(kept, "pictures")]);
+    console.log(`pictures: ${copied.status} ${copied.stderr} ${pulled.status} ${pulled.stdout} ${pulled.stderr}`);
   } catch (error) {
     stopped = error instanceof Error ? error.message : String(error);
   }
