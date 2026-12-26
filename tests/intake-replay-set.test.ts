@@ -100,15 +100,15 @@ describe("outside intake section-to-step replay map (INF-9438 part 1)", () => {
 });
 
 describe("outside intake replay set structure (INF-9411 section C, INF-9665 and the batched round)", () => {
-  it("covers all 29 replayable incidents (1..31 except 15 and 19) the batched round's four cases, INF-17646's five and INF-18519's three", () => {
+  it("covers all 29 replayable incidents (1..31 except 15 and 19) the batched round's four cases, INF-17646's five and INF-18519's four", () => {
     expect(wakeCases).toHaveLength(8);
     expect(listCases).toHaveLength(3);
     expect(readerCases).toHaveLength(1);
-    expect(proposerCases).toHaveLength(13);
+    expect(proposerCases).toHaveLength(14);
     expect(picksCases).toHaveLength(4);
     expect(sendTaskCases).toHaveLength(11);
     expect(thankYouCases).toHaveLength(1);
-    expect(ALL_REPLAY_CASES).toHaveLength(41);
+    expect(ALL_REPLAY_CASES).toHaveLength(42);
 
     // The batched round's own cases (a batch read, an asks follow-up, the picks card's places
     // and a large wave) replay no incident, nor do those on which bugs the crew takes, from the
@@ -125,6 +125,7 @@ describe("outside intake replay set structure (INF-9411 section C, INF-9665 and 
       "high-send-welcomes",
       "high-wake-reproduce-priority",
       "ideas-picks-older-asks",
+      "ideas-proposer-answered-rejections",
       "ideas-proposer-start-welcome-reject",
       "ideas-send-wait-for-the-pick",
       "wave-picks-eight-places",

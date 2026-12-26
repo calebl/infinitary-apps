@@ -44,6 +44,7 @@ export const STEP_MODULES: Record<IntakeStep, { modules: readonly string[]; case
       "high-proposer-after-reproduce",
       "high-proposer-new-facts-and-waiting",
       "ideas-proposer-start-welcome-reject",
+      "ideas-proposer-answered-rejections",
     ],
   },
   picks: {
@@ -93,6 +94,7 @@ export const SECTION_TO_STEPS: Readonly<Record<string, readonly IntakeStep[]>> =
   "What a round reads": ["reader", "proposer"],
   "What a round answers": ["proposer", "picks", "send"],
   "Which ideas to start, welcome or reject": ["proposer", "picks", "send"],
+  "The reply that turns an idea down": ["proposer", "picks", "send"],
   "Reproduce first": ["proposer"],
   "Which bugs the crew takes": ["wake", "proposer", "send"],
   "After the reproduce step": ["proposer", "send"],
