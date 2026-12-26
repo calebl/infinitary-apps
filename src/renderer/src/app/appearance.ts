@@ -74,6 +74,11 @@ export type AppearanceSlice = {
    */
   privateDetailsShown: boolean;
   /**
+   * Whether new cards wait in their tasks instead of coming onto the stage on
+   * their own (docs/quiet-mode.md).
+   */
+  quietMode: boolean;
+  /**
    * Whether the ambient music plays, and how loud, 0-100 (docs/ambient-music.md):
    * one on/off for the sound button, its key and Settings' switch.
    */
@@ -128,6 +133,7 @@ export type AppearanceSlice = {
   setCardView: (view: CardView) => void;
   setSideBySideViews: (on: boolean) => void;
   setPrivateDetailsShown: (shown: boolean) => void;
+  setQuietMode: (on: boolean) => void;
   setAmbientMusic: (on: boolean) => void;
   setAmbientPlaysWhenAway: (plays: boolean) => void;
   setAmbientVolume: (volume: number) => void;
@@ -160,6 +166,9 @@ function lookOf(s: ShellState, appearance: Appearance, stackOnly: boolean): Part
     cardView: overlay || stackOnly ? "stack" : (appearance.cardView ?? "stack"),
     sideBySideViews: overlay ? false : (appearance.sideBySideViews ?? true),
     privateDetailsShown: appearance.privateDetailsShown ?? false,
+    // The overlay is opened by the person's own key to see their cards, so
+    // quiet mode holds nothing back there (docs/quiet-mode.md).
+    quietMode: overlay ? false : (appearance.quietMode ?? false),
     ambientMusic: appearance.ambientMusic ?? false,
     ambientPlaysWhenAway: appearance.ambientPlaysWhenAway ?? false,
     ambientVolume: appearance.ambientVolume ?? DEFAULT_AMBIENT_VOLUME,
@@ -287,6 +296,7 @@ export function appearanceSlice(set: ShellSet, get: ShellGet): AppearanceSlice {
         cardView: s.cardView,
         sideBySideViews: s.sideBySideViews,
         ...(s.privateDetailsShown ? { privateDetailsShown: true } : {}),
+        ...(s.quietMode ? { quietMode: true } : {}),
         ambientMusic: s.ambientMusic,
         ambientPlaysWhenAway: s.ambientPlaysWhenAway,
         ambientVolume: s.ambientVolume,
@@ -318,6 +328,7 @@ export function appearanceSlice(set: ShellSet, get: ShellGet): AppearanceSlice {
     cardView: "stack",
     sideBySideViews: true,
     privateDetailsShown: false,
+    quietMode: false,
     ambientMusic: false,
     ambientPlaysWhenAway: false,
     ambientVolume: DEFAULT_AMBIENT_VOLUME,
@@ -405,6 +416,10 @@ export function appearanceSlice(set: ShellSet, get: ShellGet): AppearanceSlice {
     setPrivateDetailsShown: (privateDetailsShown) => {
       set({ privateDetailsShown });
       saveAppearance("privateDetailsShown", { privateDetailsShown });
+    },
+    setQuietMode: (quietMode) => {
+      set({ quietMode });
+      saveAppearance("quietMode", { quietMode });
     },
     setAmbientMusic: (ambientMusic) => {
       set({ ambientMusic });
