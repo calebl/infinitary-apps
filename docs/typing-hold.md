@@ -13,8 +13,18 @@ A card that arrives while the person types in the window waits off the stage unt
 
 A card that arrives while the person types anywhere in the window waits off the stage until they stop (`arrivalsWhileTyping`).
 The card overlay holds the same way while the person types in its message box (`docs/card-overlay.md`).
-It is held only where it would come to the front: arriving on an empty stage, in the same push that takes the shown card away, or declared to take the stage (`holds_place`, `docs/card-authoring.md`, "Declared continuity").
-Card changes reach the window grouped into one push (`cardBroadcast.ts`), so whether the shown card stays is read from the stack as that push leaves it: when it goes, the card behind it comes up, or the stage stays empty, until typing stops.
+It is held only where it would come to the front:
+arriving on an empty stage,
+in the same push that takes the shown card away,
+or declared to take the stage (`holds_place`,
+`docs/card-authoring.md`,
+"Declared continuity").
+Card changes reach the window grouped into one push (`cardBroadcast.ts`),
+so whether the shown card stays is read from the stack as that push leaves it:
+when it goes,
+the card behind it comes up,
+or the stage stays empty,
+until typing stops.
 A declared card arriving while the person types in the shown card is not held: it waits as new, one page away, as "Declared continuity" says.
 Typing is the window having focus with the caret in a text field of the page,
 such as the main message box or a card's reply field,

@@ -42,7 +42,8 @@ A Windows PC on Arm, where the x64 build runs translated, reports `arm`: the row
 
 ## Which card it shows
 
-The panel reads the cards as the window draws them: put-aside cards, the cards the project focus holds back and the cards held while the person types in its message box (`docs/typing-hold.md`) are not on its stack (`overlayTarget`).
+The panel reads the cards as the window draws them: put-aside cards and the cards the project focus holds back are not on its stack (`overlayTarget`).
+Nor are the cards held while the person types in its message box (`docs/typing-hold.md`).
 
 1. The card the newest notification on this computer was about, while it is on the stack and still asks for a choice.
    The overlay reads that card without taking it (`noticedCard`), so a later click on the notification still opens it in the window (`docs/view.md`).
