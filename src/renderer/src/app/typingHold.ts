@@ -1,5 +1,5 @@
-import { TYPING_CONTROL_SELECTOR } from "@shared/keyboardOffer";
 import { TYPING_PAUSE_MS } from "@shared/typingPause";
+import { typingTarget } from "./typingTarget";
 
 /**
  * How often a held card reads the field again, in milliseconds. A send or
@@ -25,7 +25,7 @@ function typingField(): HTMLElement | null {
   if (typeof document === "undefined" || !document.hasFocus()) return null;
   const active = document.activeElement;
   if (!(active instanceof HTMLElement) || active instanceof HTMLSelectElement) return null;
-  return active.isContentEditable || active.matches(TYPING_CONTROL_SELECTOR) ? active : null;
+  return typingTarget(active) ? active : null;
 }
 
 /**
@@ -34,9 +34,9 @@ function typingField(): HTMLElement | null {
  * focus, a text field of this page holds the caret and words, and words went
  * into it within the pause.
  *
- * A card's own frame is left out: the window cannot see its keys or words,
- * and a card in front already keeps the stage while the person types in it
- * (`typingInShownCard`).
+ * A card's own frame, and a panel's, is left out: the window cannot see
+ * its keys or words. A card in front already keeps the stage while the
+ * person types in it (`typingInShownCard`).
  */
 export function typingInWindow(now: number = Date.now()): boolean {
   const field = typingField();

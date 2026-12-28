@@ -3,7 +3,7 @@ import { handleFrameCursorKey } from "../cards/cardVisual";
 import { isCardOverlayPage } from "../overlay/overlayPage";
 import { phoneLayoutNow } from "../phone/phoneLayout";
 import { available, type Landing } from "./focusRecovery";
-import { typingTarget } from "./notTypingKeys";
+import { typingTarget } from "./typingTarget";
 import { enterCard } from "./regions";
 import { useShellStore } from "./store";
 
