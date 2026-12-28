@@ -4,7 +4,7 @@ import { waitForFirstmateIdle } from "./crew";
 import { type LaunchedApp, launchApp } from "./launch";
 import { promptInput } from "./prompt";
 import { HELD_CARDS, typingHeld } from "./scenarios/typingHeld";
-import { cardReply, pager, shownCard, shownEntry } from "./stack";
+import { cardReply, expectCardSeen, pager, pushCards, shownCard, shownEntry } from "./stack";
 import { focusOn, pressKey, pressWindowKey, typeInto } from "./windowKeys";
 
 /**
@@ -125,6 +125,53 @@ test("a card that would take the stage waits while the person types", async () =
       expect(Date.now() - asked).toBeLessThan(TYPING_PAUSE_MS / 2);
       await expect(input).toBeFocused();
       await expect(input).toHaveValue("Ask who keeps the night watch");
+    });
+  } finally {
+    await launched.close();
+  }
+});
+
+// The maintainers' review of this hold's pull request: the window gets card
+// changes grouped into one push (`cardBroadcast.ts`), so one push can take
+// the shown card away and bring a new one. The journey lands that push at a
+// moment it holds, from the open cards themselves (`pushCards`).
+test("a card arriving in the push that takes the shown card away waits while the person types", async () => {
+  test.setTimeout(120_000);
+  const launched = await launchApp({ scenarios: [typingHeld], withMockProvider: true });
+  try {
+    const { app, page } = launched;
+    const input = promptInput(page);
+    await waitForFirstmateIdle(page);
+    for (const card of [HELD_CARDS.tide, HELD_CARDS.berth]) {
+      await askHeld(launched, card);
+      await release(launched, card);
+    }
+    await expect(pager(page, 2)).toBeVisible();
+    await expect(shownCard(page, HELD_CARDS.tide.title)).toBeVisible();
+    // Both settle first: a later push of the open cards, such as the one
+    // recording the shown card's reading, would land over the pushes below.
+    await expectCardSeen(page, HELD_CARDS.tide.title);
+    await waitForFirstmateIdle(page);
+    const open = await page.evaluate(() => window.infinitary.cards.list());
+    const tide = open.find((card) => card.title === HELD_CARDS.tide.title);
+    const berth = open.find((card) => card.title === HELD_CARDS.berth.title);
+    if (!tide || !berth) throw new Error("The tide and berth cards are not both open");
+
+    await test.step("the window stands with the tide card shown alone", async () => {
+      await pushCards(app, [tide]);
+      await expect(pager(page, 2)).toHaveCount(0);
+      await expect(shownCard(page, HELD_CARDS.tide.title)).toBeVisible();
+    });
+
+    await test.step("one push takes the tide card away and brings the berth card while the person types: the stage stays empty until the box is emptied", async () => {
+      await focusOn(input);
+      await typeInto(input, "Ask the harbour ", { delay: KEY_DELAY_MS });
+      await pushCards(app, [berth]);
+      await typeInto(input, "master", { delay: KEY_DELAY_MS });
+      await expect(shownCard(page, HELD_CARDS.tide.title)).toHaveCount(0);
+      await expect(shownEntry(page)).toHaveCount(0);
+      await input.fill("");
+      await expect(shownCard(page, HELD_CARDS.berth.title)).toBeVisible();
     });
   } finally {
     await launched.close();

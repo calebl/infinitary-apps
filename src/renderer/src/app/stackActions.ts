@@ -20,7 +20,7 @@ import { leaveCard } from "./cardActions";
 import { readCardsAgain } from "./cardsReadAgain";
 import { forgetConversationVisit } from "./conversationVisit";
 import { pressesSoFar } from "./presses";
-import { focusHoldsBack, heldProjectFocus } from "./projectFocus";
+import { focusHoldsBack, heldProjectFocus, projectFocus } from "./projectFocus";
 import {
   type BrowserViewFrom,
   type CenterView,
@@ -63,7 +63,7 @@ import {
 import { columnChange, conversationOnScreen } from "./stage/viewColumns";
 import { noteCardPress } from "./stageCleared";
 import type { ShellGet, ShellSet, ShellState } from "./store";
-import { typingInWindow, watchTypingHold } from "./typingHold";
+import { followTypingHold, typingInWindow, watchTypingHold } from "./typingHold";
 import { typingInShownCard } from "./typingInCard";
 
 /**
@@ -433,24 +433,32 @@ function arriveFromTypingHold(
 
 /**
  * The cards arriving in `cards` that would take the stage while the person
- * types: new to this window, not held back already, and arriving on an
- * empty stage or declared to take it (docs/typing-hold.md). A declared card
- * arriving while the person types in the shown card is not held: it waits
- * as new, one page away, as `reconcileStack` keeps it.
+ * types: new to this window, not held back already, and arriving where no
+ * shown entry stays - an empty stage, or a push that takes the shown card
+ * away - or declared to take the stage (docs/typing-hold.md). The window
+ * gets changes grouped (`cardBroadcast.ts`), so one push can take the shown
+ * card away and bring a new one, which the stack would show in its place:
+ * whether the shown entry stays is read from the stack as this push leaves
+ * it. A declared card arriving while the person types in the shown card is
+ * not held: it waits as new, one page away, as `reconcileStack` keeps it.
  */
 function arrivalsWhileTyping(s: ShellState, cards: Card[]): string[] {
   if (!s.cardsSeeded || !typingInWindow()) return [];
   const onStack = new Set(stackOf(s).map((entry) => entry.id));
-  const stageEmpty = onStack.size === 0;
-  const inShownCard = typingInShownCard();
   const hold = holdOf(s);
-  return visibleCards(cards)
+  const arriving = visibleCards(cards);
+  const shown = stackEntry(s);
+  const shownStays =
+    shown !== undefined &&
+    (isHeldEntry(shown) || arriving.some((card) => card.id === shown.id && !hold(card)));
+  const inShownCard = typingInShownCard();
+  return arriving
     .filter(
       (card) =>
         !onStack.has(card.id) &&
         !s.heldBackCardIds.includes(card.id) &&
         !hold(card) &&
-        (stageEmpty || (card.holdsPlace === true && !inShownCard)),
+        (!shownStays || (card.holdsPlace === true && !inShownCard)),
     )
     .map((card) => card.id);
 }
@@ -564,6 +572,21 @@ export async function openNotifiedCard(get: ShellGet): Promise<void> {
   if (!cardId || get().focusCard(cardId)) return;
   await readCardsAgain(get);
   get().focusCard(cardId);
+}
+
+/**
+ * Starts the holds that keep cards off this page's stack: the project
+ * focus's (docs/project-focus.md, "The card stack") and the typing hold's
+ * release once the person stops typing (docs/typing-hold.md). The window
+ * and the card overlay page each draw the stack beside a message box, and
+ * both start them here.
+ */
+export function followCardHolds(get: ShellGet): void {
+  projectFocus.subscribe(() => get().applyHold());
+  followTypingHold(
+    () => get().typingHeldCardIds.length > 0,
+    () => get().releaseTypingHold(),
+  );
 }
 
 type AsideState = Pick<ShellState, "cards"> &

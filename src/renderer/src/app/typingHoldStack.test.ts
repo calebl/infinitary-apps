@@ -157,14 +157,19 @@ describe("a card that would take the stage waits while the person types (docs/ty
 /**
  * The rule issue #1801 sets for typing, checked over every order of events
  * up to a bound rather than by examples (docs/typing-hold.md): while the
- * person types, an arriving card never changes which card is shown; once
- * typing stops, every open card is on the stack, and a card that would have
- * come to the front as it arrived comes then: a declared one takes the
- * stage, and on an empty stage one of the held cards comes up.
+ * person types, an arriving card never comes to the front - the shown card
+ * stays, or when the same push takes it away, a card already on the stack
+ * comes up, or none; once typing stops, every open card is on the stack,
+ * and a card that would have come to the front as it arrived comes then: a
+ * declared one takes the stage, and on an empty stage one of the held cards
+ * comes up.
  *
  * Every sequence of up to `DEPTH` events from `EVENTS` runs on the real store after
  * each of `STARTS`, three cards in play, one declared to take the stage.
- * The person types outside the shown card throughout.
+ * The person types outside the shown card throughout. A `swap` is one push
+ * that takes the shown card away and brings a card, as the core's grouped
+ * pushes can (`cardBroadcast.ts`), a case the maintainers' review of the
+ * typing hold's pull request found.
  */
 describe("the typing hold over every order of events (bounded check)", () => {
   const DEPTH = 4;
@@ -175,10 +180,12 @@ describe("the typing hold over every order of events (bounded check)", () => {
   } as const;
   type Id = keyof typeof CARDS;
   const IDS = Object.keys(CARDS) as Id[];
-  type Event = { kind: "arrive" | "leave" | "point"; id: Id } | { kind: "typing" | "next" };
+  type Event =
+    | { kind: "arrive" | "leave" | "point" | "swap"; id: Id }
+    | { kind: "typing" | "next" };
   const EVENTS: Event[] = [
     ...IDS.flatMap((id) =>
-      (["arrive", "leave", "point"] as const).map((kind) => ({ kind, id }) as Event),
+      (["arrive", "leave", "point", "swap"] as const).map((kind) => ({ kind, id }) as Event),
     ),
     { kind: "typing" },
     { kind: "next" },
@@ -226,6 +233,15 @@ describe("the typing hold over every order of events (bounded check)", () => {
           pending = pending.filter((id) => id !== event.id);
           state().applyCards(open.map((id) => CARDS[id]));
           break;
+        case "swap": {
+          // With no card shown, the stage is empty and the arrival would come up too.
+          if (!open.includes(event.id) && typing.now) pending = [...pending, event.id];
+          open = [...open.filter((id) => id !== shownBefore), event.id].filter(
+            (id, index, all) => all.indexOf(id) === index,
+          );
+          state().applyCards(open.map((id) => CARDS[id]));
+          break;
+        }
         case "point":
           if (state().focusCard(event.id)) pending = pending.filter((id) => id !== event.id);
           break;
@@ -242,8 +258,14 @@ describe("the typing hold over every order of events (bounded check)", () => {
         .map(describeEvent)
         .join(", ")}`;
       const stack = stackIds();
-      if (event.kind === "arrive" && typingBefore && shownId() !== shownBefore)
-        return `${where}: an arrival while typing showed ${shownId()} in place of ${shownBefore}`;
+      if ((event.kind === "arrive" || event.kind === "swap") && typingBefore) {
+        const shown = shownId();
+        const shownStayed = shownBefore !== undefined && open.includes(shownBefore as Id);
+        if (
+          shownStayed ? shown !== shownBefore : shown !== undefined && !stackBefore.includes(shown)
+        )
+          return `${where}: an arrival while typing showed ${shown} in place of ${shownBefore}`;
+      }
       if (event.kind === "typing" && !typing.now) {
         const due = pending.filter((id) => open.includes(id));
         pending = [];

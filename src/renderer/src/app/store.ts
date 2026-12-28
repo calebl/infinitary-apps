@@ -39,14 +39,13 @@ import { type ComposerSlice, composerSlice, mainInputHeld, mainSendWaits } from 
 import { keepWordsByFirstMate } from "./firstMateWords";
 import { followPolicy } from "./followPolicy";
 import { followOverlayLending } from "./lendDraft";
-import { conversationFocus, projectFocus } from "./projectFocus";
+import { conversationFocus } from "./projectFocus";
 import { mirrorReviewModelPicks } from "./reviewModelPicks";
 import { mirrorCardAnswers } from "./savedCardAnswers";
 import { shownEntry, withoutKey } from "./stack";
-import { openNotifiedCard, type StackSlice, stackSlice } from "./stackActions";
+import { followCardHolds, openNotifiedCard, type StackSlice, stackSlice } from "./stackActions";
 import { followStageBoard } from "./stageBoard";
 import { STRIP_READ } from "./strip";
-import { followTypingHold } from "./typingHold";
 import { type VoiceSlice, voiceSlice } from "./voice";
 
 /**
@@ -562,13 +561,7 @@ export const useShellStore = create<ShellState>()((set, get) => ({
     if (window.infinitary.policy)
       followPolicy((policy) => set({ browserDisabled: policy.effective.disableBrowser }));
     window.infinitary.cards.onCards((cards) => get().applyCards(cards));
-    // The project focus holds other projects' cards back (docs/project-focus.md "The card stack").
-    projectFocus.subscribe(() => get().applyHold());
-    // A card that arrived while the person typed comes once they stop (docs/typing-hold.md).
-    followTypingHold(
-      () => get().typingHeldCardIds.length > 0,
-      () => get().releaseTypingHold(),
-    );
+    followCardHolds(get);
     window.infinitary.cards.onThread((thread) => get().applyThread(thread.cardId, thread.messages));
     // Each open card's unsent draft follows every window (./cardDrafts.ts).
     startCardDrafts(get, set, useShellStore.subscribe);
