@@ -373,6 +373,7 @@ export const DESKTOP_SUITES = [
   "two-key-hint.spec.ts",
   "type-at-launch.spec.ts",
   "typed-words-block.spec.ts",
+  "typing-hold.spec.ts",
   "unsafe-data-reader-alone.spec.ts",
   "usage-connection-grpc.spec.ts",
   "usage-connection.spec.ts",
