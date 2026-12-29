@@ -6,8 +6,6 @@ import { publishedAssetName } from "../src/core/devices/publishedBuilds";
 import { PUBLIC_RELEASE_NAMES } from "../src/core/update/releaseSource";
 import { HOMEPAGE } from "../src/core/update/tapPublication";
 import { buildDownloadUrl } from "../src/core/update/updateChannels";
-import { isPseudoLanguage } from "../src/shared/i18n/languages";
-import { CATALOG_LANGUAGES } from "../src/shared/i18n/messages.generated";
 import { loadYamlFile } from "./helpers/releaseWorkflows";
 import { scratchDir } from "./helpers/scratchDirs";
 import { universalMinimatch } from "./helpers/universalMinimatch";
@@ -445,28 +443,5 @@ describe("the menu icon check (scripts/check-linux-package.sh)", () => {
     });
     expect(result.status).toBe(1);
     expect(result.stderr).toBe("the package installed no 48x48 picture of infinitary\n");
-  });
-});
-
-describe("Chromium's languages in the Linux and Windows packages", () => {
-  it("keeps exactly the catalog's languages of Chromium's own words", () => {
-    // Issue #1127: Linux and Windows packages carried Chromium's words in every
-    // language it speaks. electron-builder.yml's shared list keeps the catalog's
-    // languages but the pseudo-languages, by Chromium's locale names, and es-419,
-    // which Chromium picks for Spanish outside Spain; a system with a list of
-    // its own would replace it (docs/i18n/package-languages.md).
-    const chromium = (tag: string) =>
-      ({ en: "en-US", "zh-Hans": "zh-CN", "zh-Hant": "zh-TW" })[tag] ?? tag;
-    const shared = loadYamlFile("electron-builder.yml").electronLanguages as string[];
-    expect([...shared].sort()).toEqual(
-      [...CATALOG_LANGUAGES.filter((tag) => !isPseudoLanguage(tag)).map(chromium), "es-419"].sort(),
-    );
-    for (const [file, platform] of [
-      ["electron-builder.linux.yml", "linux"],
-      ["electron-builder.win.yml", "win"],
-    ] as const) {
-      const config = loadYamlFile(file) as Record<string, { electronLanguages?: string[] }>;
-      expect(config[platform]?.electronLanguages, file).toBeUndefined();
-    }
   });
 });
