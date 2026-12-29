@@ -27,6 +27,7 @@ afterEach(() => {
 test("a card arriving while the person types in the overlay's message box waits until the box is emptied", async () => {
   const home = subscribed(await seededHome({ titles: TITLES.slice(0, 1) }));
   const [card] = home["inf:cards:list"] as Card[];
+  if (!card) throw new Error("The seeded home read no card");
   const bridge = await openOverlayOn({ ...home, "inf:cards:list": [] }, null);
   await expect.poll(() => document.querySelector("[data-overlay-message-alone]")).not.toBeNull();
   await expect.poll(() => document.activeElement).toBe(box());
