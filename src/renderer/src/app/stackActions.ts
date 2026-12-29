@@ -1,6 +1,5 @@
 import { type Card, onStage } from "@shared/cards";
 import type { RestartLock } from "@shared/channels/secrets";
-import { type CardIntent, cardEvidence, foldCards } from "@shared/intents";
 import type { PanelCardEmit, StoreValue } from "@shared/personal/contracts";
 import {
   DEFAULT_PANEL_CARD_HEIGHT,
@@ -12,13 +11,13 @@ import {
   forgetReadingPlace,
   pastReadingPlaceId,
   recordReadingPlaceId,
-  retainCardReadingPlaces,
 } from "../cards/cardReadingPlace";
 import { requestCharacterNotice } from "../character/emoteSignal";
 import { changesOff } from "../devices/viewWords";
-import { leaveCard } from "./cardActions";
+import { leaveCard, leaveSaying } from "./cardActions";
 import { readCardsAgain } from "./cardsReadAgain";
 import { forgetConversationVisit } from "./conversationVisit";
+import { pressTogether, sendPress } from "./predictedCards";
 import { pressesSoFar } from "./presses";
 import { focusHoldsBack, heldProjectFocus, projectFocus } from "./projectFocus";
 import {
@@ -56,14 +55,13 @@ import {
   sideBySide,
   stackEntry,
   stackOf,
-  visibleCards,
   withoutKey,
   withoutShown,
 } from "./stack";
 import { columnChange, conversationOnScreen } from "./stage/viewColumns";
 import { noteCardPress } from "./stageCleared";
 import type { ShellGet, ShellSet, ShellState } from "./store";
-import { followTypingHold, typingInWindow, watchTypingHold } from "./typingHold";
+import { followTypingHold } from "./typingHold";
 import { typingInShownCard } from "./typingInCard";
 
 /**
@@ -266,40 +264,12 @@ export type StackSlice = {
    * by default, now.
    */
   focusCard: (cardId: string, since?: number) => boolean;
-  /**
-   * Applies a cards list: the owner's (the default), whose evidence settles
-   * the window's seen intents, or the window's own drawn list again.
-   */
-  applyCards: (cards: Card[], from?: "owner" | "window") => void;
-  /**
-   * The updates this window reported seen and the owner has not shown seen
-   * yet (INF-4541, the intent table's `seen`): drawn read at once, so "N new"
-   * and the arrows' dots skip them before the owner's mark comes back.
-   * Window memory only.
-   */
-  seenIntents: SeenIntent[];
-  /** The owner's last cards list, which the seen intents are drawn over (the phone's synced cards). */
-  ownedCards: Card[];
-  /** The window reports this drawn update seen: it reads at once. Returns the intent to take back on a refusal. */
-  seeUpdate: (card: {
-    id: string;
-    lifecycleId: string;
-    currentUpdateId: string;
-  }) => SeenIntent | undefined;
-  /** The owner did not take a sighting: its card reads as the owner says again. */
-  unseeUpdate: (intent: SeenIntent) => void;
   /** The captain dragged a card's edge; null returns it to the width the host decided. */
   dragCard: (cardId: string, width: number | null) => void;
   /** Holds back, or lets back, the cards the project focus names as it moves (docs/project-focus.md). */
   applyHold: () => void;
   /** Typing stopped: the cards it held come as if they had just arrived. */
   releaseTypingHold: () => void;
-  /**
-   * Cards this window just put aside all at once, drawn put aside until the
-   * owner's snapshot says so, so the stage drops once rather than card by
-   * card (INF-4002). Window memory only.
-   */
-  goingAsideCardIds: string[];
   /**
    * Put every card aside (INF-4002): every entry on the stack gets what its
    * own minus does - a card is put aside or, ended, closed, and a held view
@@ -318,9 +288,6 @@ export type StackSlice = {
   /** The shown entry's body drew at rest, so "N new" never comes back to it (`newCardIndex`). */
   noteNewDrawn: (entry: StackEntry) => void;
 };
-
-/** A seen intent of the shared intent table (`src/shared/intents.ts`). */
-export type SeenIntent = Extract<CardIntent, { kind: "seen" }>;
 
 /**
  * One arrow step `dir` from the shown entry, going round past either end
@@ -344,15 +311,36 @@ function pageTo(s: ShellState, dir: 1 | -1): Partial<ShellState> {
   return { cardIndex, unreadCardIds: withoutShown(s, cardIndex) };
 }
 
-/** Brings a card put aside back, then `then`: the shared owner accepts the restore before this window shows it. */
+/** Brings a card put aside back; a refusal leaves it put aside, so its words also stand where the captain can read them. */
+async function bringBack(set: ShellSet, cardId: string): Promise<boolean> {
+  try {
+    await sendPress(() => window.infinitary.cards.minimize(cardId, false));
+    return true;
+  } catch (error) {
+    const words = error instanceof Error ? error.message : String(error);
+    set((s) => ({
+      cardActionErrors: { ...s.cardActionErrors, [cardId]: words },
+      pressNotice: { card: cardId, words },
+    }));
+    return false;
+  }
+}
+
+/** Brings a card put aside back, then `then`: at once when the window draws it back, else once the home has. */
 function restoreCard(get: ShellGet, set: ShellSet, cardId: string, then: () => void): void {
-  void window.infinitary.cards
-    .minimize(cardId, false)
-    .then(() => readCardsAgain(get))
-    .then(then)
-    .catch((error: unknown) => {
-      set((s) => ({ cardActionErrors: { ...s.cardActionErrors, [cardId]: String(error) } }));
-    });
+  const brought = bringBack(set, cardId);
+  if (get().cards.some((card) => card.id === cardId && !card.minimized)) then();
+  else
+    void brought
+      .then((back) =>
+        back
+          ? readCardsAgain(get).then(() => {
+              comeThroughTypingHold(get, set, [cardId]);
+              then();
+            })
+          : undefined,
+      )
+      .catch((error: unknown) => set({ pressNotice: { card: cardId, words: String(error) } }));
 }
 
 /** The stamp for a change of view the next draw plays (`ViewMove`). */
@@ -395,7 +383,7 @@ function letThroughUnder(s: Pick<ShellState, "letThroughCardIds" | "letThroughFo
  * the focus holds, so it never lets the card through the typing hold: each
  * ask that does takes the card out of `typingHeldCardIds` itself.
  */
-function holdOf(s: HoldState): (card: Card) => boolean {
+export function holdOf(s: HoldState): (card: Card) => boolean {
   const letThrough = letThroughUnder(s);
   const typing = s.typingHeldCardIds ?? [];
   return (card) =>
@@ -432,35 +420,22 @@ function arriveFromTypingHold(
 }
 
 /**
- * The cards arriving in `cards` that would take the stage while the person
- * types: new to this window, not held back already, and arriving where no
- * shown entry stays - an empty stage, or a push that takes the shown card
- * away - or declared to take the stage (docs/typing-hold.md). The window
- * gets changes grouped (`cardBroadcast.ts`), so one push can take the shown
- * card away and bring a new one, which the stack would show in its place:
- * whether the shown entry stays is read from the stack as this push leaves
- * it. A declared card arriving while the person types in the shown card is
- * not held: it waits as new, one page away, as `reconcileStack` keeps it.
+ * Lets `asked` through the typing hold now, as if they had just arrived.
+ * A card the person asked back, which the window could only draw once the
+ * home's list came, arrived with that list and the hold took it for an
+ * arrival; one the window drew at the press never was held
+ * (`typingHeldAfter`).
  */
-function arrivalsWhileTyping(s: ShellState, cards: Card[]): string[] {
-  if (!s.cardsSeeded || !typingInWindow()) return [];
-  const onStack = new Set(stackOf(s).map((entry) => entry.id));
-  const hold = holdOf(s);
-  const arriving = visibleCards(cards);
-  const shown = stackEntry(s);
-  const shownStays =
-    shown !== undefined &&
-    (isHeldEntry(shown) || arriving.some((card) => card.id === shown.id && !hold(card)));
-  const inShownCard = typingInShownCard();
-  return arriving
-    .filter(
-      (card) =>
-        !onStack.has(card.id) &&
-        !s.heldBackCardIds.includes(card.id) &&
-        !hold(card) &&
-        (!shownStays || (card.holdsPlace === true && !inShownCard)),
-    )
-    .map((card) => card.id);
+function comeThroughTypingHold(get: ShellGet, set: ShellSet, asked: readonly string[]): void {
+  const release = get().typingHeldCardIds.filter((id) => asked.includes(id));
+  if (release.length === 0) return;
+  let noticed = 0;
+  set((s) => {
+    const arrived = arriveFromTypingHold(s, release);
+    noticed = arrived.noticed;
+    return arrived.state;
+  });
+  if (noticed > 0) requestCharacterNotice();
 }
 
 /** Puts `held` at the front of the stack, shown, in place of the records `replaces` names. */
@@ -590,12 +565,12 @@ export function followCardHolds(get: ShellGet): void {
 }
 
 type AsideState = Pick<ShellState, "cards"> &
-  Partial<Pick<ShellState, "letThroughCardIds" | "letThroughFocus" | "goingAsideCardIds">>;
+  Partial<Pick<ShellState, "letThroughCardIds" | "letThroughFocus">>;
 
 /**
  * The cards put aside that Put every card aside or bring them back would
- * bring back (INF-4002): on the stage but for being put aside, let through
- * by the project focus, and not being put aside by this window right now.
+ * bring back (INF-4002): on the stage but for being put aside, and let through
+ * by the project focus.
  */
 export function cardsPutAside(s: AsideState): Card[] {
   return asideCards(s, false);
@@ -614,26 +589,7 @@ function asideCards(s: AsideState, held: boolean): Card[] {
     letThroughCardIds: s.letThroughCardIds ?? [],
     letThroughFocus: s.letThroughFocus ?? null,
   });
-  const going = s.goingAsideCardIds ?? [];
-  return s.cards.filter(
-    (card) => card.minimized && onStage(card) && !going.includes(card.id) && holds(card) === held,
-  );
-}
-
-/** `cards` with the ones this window is putting aside drawn put aside, and the ids still waiting. */
-function withGoingAside(
-  cards: Card[],
-  going: readonly string[],
-): { cards: Card[]; going: string[] } {
-  if (going.length === 0) return { cards, going: [] };
-  // A card the owner already shows put aside, or let go, needs no holding.
-  const still = going.filter((id) => cards.some((card) => card.id === id && !card.minimized));
-  return {
-    cards: cards.map((card) =>
-      still.includes(card.id) ? { ...card, minimized: true as const } : card,
-    ),
-    going: still,
-  };
+  return s.cards.filter((card) => card.minimized && onStage(card) && holds(card) === held);
 }
 
 export function stackSlice(set: ShellSet, get: ShellGet): StackSlice {
@@ -786,40 +742,21 @@ export function stackSlice(set: ShellSet, get: ShellGet): StackSlice {
           cardFocusPresses: pressesSoFar(),
         };
       }),
-    goingAsideCardIds: [],
-    seenIntents: [],
-    ownedCards: [],
     newPass: NO_NEW_PASS,
     noteNewDrawn: (entry) =>
       set((s) => {
         if (!s.unreadCardIds.includes(entry.id)) return s;
+        // A card a refusal returned is new only until it is read again.
+        if (s.returnedCardIds.includes(entry.id)) {
+          const seen = s.cards.find((card) => card.id === entry.id)?.currentUpdateSeen === true;
+          return {
+            returnedCardIds: s.returnedCardIds.filter((id) => id !== entry.id),
+            ...(seen ? { unreadCardIds: s.unreadCardIds.filter((id) => id !== entry.id) } : {}),
+          };
+        }
         const newPass = newPassDrawn(s.newPass, entry);
         return newPass === s.newPass ? s : { newPass };
       }),
-    seeUpdate: (card) => {
-      const shown = get().cards.find((entry) => entry.id === card.id);
-      if (
-        !shown ||
-        shown.currentUpdateId !== card.currentUpdateId ||
-        shown.currentUpdateSeen === true
-      )
-        return undefined;
-      const intent: SeenIntent = {
-        kind: "seen",
-        card: card.id,
-        lifecycle: card.lifecycleId,
-        update: card.currentUpdateId,
-      };
-      set((s) => ({ seenIntents: [...s.seenIntents, intent] }));
-      get().applyCards(get().cards, "window");
-      return intent;
-    },
-    unseeUpdate: (intent) => {
-      if (!get().seenIntents.includes(intent)) return;
-      set((s) => ({ seenIntents: s.seenIntents.filter((entry) => entry !== intent) }));
-      // The drawn list shows it read: the owner's last list says how it stands.
-      get().applyCards(get().ownedCards);
-    },
     openRecord: (taskId, from, view) =>
       set((s) =>
         toFront(
@@ -989,10 +926,7 @@ export function stackSlice(set: ShellSet, get: ShellGet): StackSlice {
         // (docs/card-threads.md, "The waiting line").
         const docked = dockedCardOf(get().cards, entry)?.card;
         if (docked?.awaiting === "answer" && !changesOff(get().thisMac)) {
-          void window.infinitary.cards
-            .minimize(docked.id, true)
-            .then(() => readCardsAgain(get))
-            .catch(() => {});
+          void leaveSaying(set, docked.id, () => window.infinitary.cards.minimize(docked.id, true));
         }
         set((s) => closeHeld(s, (held) => heldEntryId(held) === entry.id));
       }
@@ -1045,72 +979,6 @@ export function stackSlice(set: ShellSet, get: ShellGet): StackSlice {
       }));
       return true;
     },
-    applyCards: (listed, from = "owner") => {
-      retainCardReadingPlaces(new Set(listed.map((card) => card.id)));
-      let noticed = 0;
-      let typingHeld = false;
-      set((s) => {
-        // Only the owner's own list settles a sighting; the window's drawn one already shows it read.
-        const seenIntents =
-          from === "owner"
-            ? s.seenIntents.filter((intent) => cardEvidence(intent, listed) === "lacks")
-            : s.seenIntents;
-        const ownedCards = from === "owner" ? listed : s.ownedCards;
-        const owned = foldCards(listed, seenIntents);
-        const { cards, going } = withGoingAside(owned, s.goingAsideCardIds);
-        const present = new Set(cards.map((card) => card.id));
-        const arriving = arrivalsWhileTyping(s, cards);
-        typingHeld = arriving.length > 0;
-        const typingHeldCardIds = [...s.typingHeldCardIds, ...arriving].filter((id) =>
-          present.has(id),
-        );
-        const reconciled = reconcileStack(
-          s,
-          cards,
-          holdOf({ ...s, typingHeldCardIds }),
-          typingInShownCard(),
-        );
-        noticed = reconciled.noticed;
-        return {
-          cards,
-          ...reconciled.state,
-          ...(typingHeldCardIds.length === 0 && s.typingHeldCardIds.length === 0
-            ? {}
-            : { typingHeldCardIds }),
-          ...(going.length === s.goingAsideCardIds.length ? {} : { goingAsideCardIds: going }),
-          ...(seenIntents.length === s.seenIntents.length ? {} : { seenIntents }),
-          ownedCards,
-          pendingCardActions: Object.fromEntries(
-            Object.entries(s.pendingCardActions).filter(([id]) => present.has(id)),
-          ),
-          cardActionErrors: Object.fromEntries(
-            Object.entries(s.cardActionErrors).filter(([id]) => present.has(id)),
-          ),
-          cardAnswers: Object.fromEntries(
-            Object.entries(s.cardAnswers).filter(([id]) => present.has(id)),
-          ),
-          reviewModelPicks: Object.fromEntries(
-            Object.entries(s.reviewModelPicks).filter(([id]) => present.has(id)),
-          ),
-          cardDrags: Object.fromEntries(
-            Object.entries(s.cardDrags).filter(
-              ([id]) => present.has(id) || s.records.some((r) => id === heldEntryId(r)),
-            ),
-          ),
-          closedThreadIds: s.closedThreadIds.filter((id) => present.has(id)),
-          openedThreadIds: s.openedThreadIds.filter((id) => present.has(id)),
-          requestColumns: Object.fromEntries(
-            Object.entries(s.requestColumns).filter(
-              ([id]) => present.has(id) || s.records.some((r) => id === heldEntryId(r)),
-            ),
-          ),
-        };
-      });
-      // A card landed behind the shown one: the character's notice pulse, a
-      // side channel like the emotes - never shell state.
-      if (noticed > 0) requestCharacterNotice();
-      if (typingHeld) watchTypingHold();
-    },
     dragCard: (cardId, width) =>
       set((s) =>
         width === null
@@ -1131,16 +999,7 @@ export function stackSlice(set: ShellSet, get: ShellGet): StackSlice {
         return { ...state, ...held };
       });
     },
-    releaseTypingHold: () => {
-      if (get().typingHeldCardIds.length === 0) return;
-      let noticed = 0;
-      set((s) => {
-        const arrived = arriveFromTypingHold(s, s.typingHeldCardIds);
-        noticed = arrived.noticed;
-        return arrived.state;
-      });
-      if (noticed > 0) requestCharacterNotice();
-    },
+    releaseTypingHold: () => comeThroughTypingHold(get, set, get().typingHeldCardIds),
     putEveryCardAside: () => {
       const s = get();
       if (changesOff(s.thisMac)) return;
@@ -1155,25 +1014,18 @@ export function stackSlice(set: ShellSet, get: ShellGet): StackSlice {
       }
       let cardDrags = s.cardDrags;
       for (const id of heldIds) cardDrags = withoutKey(cardDrags, id);
-      set({
-        records: [],
-        cardIndex: 0,
-        listOpen: false,
-        cardDrags,
-        unreadCardIds: s.unreadCardIds.filter((id) => !heldIds.has(id)),
-        goingAsideCardIds: [...new Set([...s.goingAsideCardIds, ...ids])],
-      });
-      // The stage drops once: every card leaves this window's stack now.
-      get().applyCards(get().cards, "window");
-      if (ids.length === 0) return;
-      // Then each goes through its own minus's request, as one card's does.
-      const requests = cards.map((card) => leaveCard(card, card.id, card));
-      void Promise.allSettled(requests).then(() => {
-        set((now) => ({
-          goingAsideCardIds: now.goingAsideCardIds.filter((id) => !ids.includes(id)),
-        }));
-        // What the owner holds now, a refused request's card back included.
-        return readCardsAgain(get).catch(() => {});
+      // The stage drops once: every view hides and every card leaves in one
+      // move, each card by its own minus's request, as one card's does.
+      pressTogether(() => {
+        set({
+          records: [],
+          cardIndex: 0,
+          listOpen: false,
+          cardDrags,
+          unreadCardIds: s.unreadCardIds.filter((id) => !heldIds.has(id)),
+        });
+        for (const card of cards)
+          void leaveSaying(set, card.id, () => leaveCard(card, card.id, card));
       });
     },
     bringBackEveryCard: () => {
@@ -1181,30 +1033,25 @@ export function stackSlice(set: ShellSet, get: ShellGet): StackSlice {
       if (changesOff(s.thisMac)) return;
       const back = cardsPutAside(s);
       if (back.length === 0) return;
-      const asked = back.map((card) => card.id);
-      void Promise.allSettled(
-        back.map((card) => window.infinitary.cards.minimize(card.id, false)),
-      ).then(async () => {
-        await readCardsAgain(get).catch(() => {});
-        // They come back as arrivals, which the typing hold holds while the
-        // person types; this ask brings them through it now, and only this
-        // ask: one arriving again later while they type waits again.
-        const release = get().typingHeldCardIds.filter((id) => asked.includes(id));
-        if (release.length > 0) {
-          let noticed = 0;
-          set((now) => {
-            const arrived = arriveFromTypingHold(now, release);
-            noticed = arrived.noticed;
-            return arrived.state;
-          });
-          if (noticed > 0) requestCharacterNotice();
-        }
-        // Unminimizing cards one by one can push count=1 first and flip listOpen
-        // to true; once every card is back in list view, rest on the list again.
-        if (get().cardView === "list" && stackOf(get()).length >= LIST_LEAST) {
-          set({ listOpen: false });
-        }
+      const ids = new Set(back.map((card) => card.id));
+      const brought: Promise<boolean>[] = [];
+      pressTogether(() => {
+        for (const id of ids) brought.push(bringBack(set, id));
       });
+      // Several cards come back at once, so the list view rests on its list again.
+      const rest = () => {
+        if (get().cardView === "list" && stackOf(get()).length >= LIST_LEAST)
+          set({ listOpen: false });
+      };
+      if (get().cards.some((card) => ids.has(card.id) && !card.minimized)) rest();
+      else
+        void Promise.all(brought)
+          .then(() => readCardsAgain(get))
+          .catch(() => {})
+          .then(() => {
+            comeThroughTypingHold(get, set, [...ids]);
+            rest();
+          });
     },
     prevCard: () => set((s) => pageTo(s, -1)),
     nextCard: () => set((s) => pageTo(s, 1)),

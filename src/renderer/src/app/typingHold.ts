@@ -1,4 +1,7 @@
+import type { Card } from "@shared/cards";
 import { TYPING_PAUSE_MS } from "@shared/typingPause";
+import { isHeldEntry, stackEntry, stackOf, visibleCards } from "./stack";
+import type { ShellState } from "./store";
 import { typingTarget } from "./typingTarget";
 
 /**
@@ -76,4 +79,65 @@ export function followTypingHold(held: () => boolean, release: () => void): () =
 /** A card was just held for typing: read the field until typing stops. */
 export function watchTypingHold(): void {
   if (hold) timer ??= setInterval(check, RELEASE_CHECK_MS);
+}
+
+/**
+ * The cards the typing hold keeps once the window draws `cards`: those it
+ * held still open, and those arriving now that would take the stage while
+ * the person types - new to this window, not held back already, and
+ * arriving where no shown entry stays (an empty stage, or a push that takes
+ * the shown card away), or declared to take the stage (docs/typing-hold.md).
+ * The window gets changes grouped (`cardBroadcast.ts`), so one push can take
+ * the shown card away and bring a new one, which the stack would show in its
+ * place: whether the shown entry stays is read from the stack as `cards`
+ * leave it. A declared card arriving while the person types in the shown
+ * card is not held: it waits as new, one page away, as `reconcileStack`
+ * keeps it. `pressed` are cards the person's own press brings, which it
+ * never holds: one brought back from aside, and one a refused or lost press
+ * returns with its reason. `hold` is the window's hold before these cards,
+ * and `typing` whether the person types in the window now (`typingInWindow`)
+ * and in the shown card's own field (`typingInShownCard`).
+ */
+export function typingHeldAfter(
+  s: Pick<
+    ShellState,
+    "cards" | "cardIndex" | "heldBackCardIds" | "records" | "cardsSeeded" | "typingHeldCardIds"
+  >,
+  cards: Card[],
+  hold: (card: Card) => boolean,
+  pressed: ReadonlySet<string>,
+  typing: { inWindow: boolean; inShownCard: boolean },
+): string[] {
+  const present = new Set(cards.map((card) => card.id));
+  const kept = s.typingHeldCardIds.filter((id) => present.has(id) && !pressed.has(id));
+  const arriving =
+    s.cardsSeeded && typing.inWindow ? arrivals(s, cards, hold, pressed, typing.inShownCard) : [];
+  if (arriving.length === 0 && kept.length === s.typingHeldCardIds.length)
+    return s.typingHeldCardIds;
+  return [...kept, ...arriving];
+}
+
+function arrivals(
+  s: Pick<ShellState, "cards" | "cardIndex" | "heldBackCardIds" | "records">,
+  cards: Card[],
+  hold: (card: Card) => boolean,
+  pressed: ReadonlySet<string>,
+  inShownCard: boolean,
+): string[] {
+  const onStack = new Set(stackOf(s).map((entry) => entry.id));
+  const arriving = visibleCards(cards);
+  const shown = stackEntry(s);
+  const shownStays =
+    shown !== undefined &&
+    (isHeldEntry(shown) || arriving.some((card) => card.id === shown.id && !hold(card)));
+  return arriving
+    .filter(
+      (card) =>
+        !pressed.has(card.id) &&
+        !onStack.has(card.id) &&
+        !s.heldBackCardIds.includes(card.id) &&
+        !hold(card) &&
+        (!shownStays || (card.holdsPlace === true && !inShownCard)),
+    )
+    .map((card) => card.id);
 }

@@ -47,9 +47,14 @@ it("shows the first mate working when the overlay opens during its turn", async 
     infinitary: {
       app: { onPresence: quiet, presence: async () => ({ away: false, watched: false }) },
       devices: { onThisMac: quiet, thisMac: async () => ({ role: "home", left: null }) },
+      changes: { follow: quiet },
       cards: { onCards: quiet, onThread: quiet, list: async () => [] },
       events: { on: quiet },
-      conversation: { state: async () => ({ busy: true }), lastTurn: async () => null },
+      conversation: {
+        state: async () => ({ busy: true }),
+        lastTurn: async () => null,
+        onTurn: quiet,
+      },
     },
   });
 
@@ -69,6 +74,7 @@ it("holds a card arriving while the person types in the overlay's message box, a
     infinitary: {
       app: { onPresence: quiet, presence: async () => ({ away: false, watched: false }) },
       devices: { onThisMac: quiet, thisMac: async () => ({ role: "home", left: null }) },
+      changes: { follow: quiet },
       cards: {
         onCards: (listener: (cards: Card[]) => void) => {
           push = listener;
@@ -78,7 +84,11 @@ it("holds a card arriving while the person types in the overlay's message box, a
         list: async () => [],
       },
       events: { on: quiet },
-      conversation: { state: async () => ({ busy: false }), lastTurn: async () => null },
+      conversation: {
+        state: async () => ({ busy: false }),
+        lastTurn: async () => null,
+        onTurn: quiet,
+      },
     },
   });
   await startOverlayStore();
