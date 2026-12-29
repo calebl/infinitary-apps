@@ -216,7 +216,9 @@ describe("a card a refused press returns while the person types", () => {
   });
 
   it("comes back in front of the card behind it with its reason", async () => {
-    const answers = pressing([ready("first"), ready("second")]);
+    // Behind a shown card the hold only ever takes a declared card, so an
+    // ordinary one would come back whatever the hold did with returned cards.
+    const answers = pressing([ready("first", { holdsPlace: true }), ready("second")]);
     typing.now = true;
     const pressed = state().actOnCard("first", "go");
     expect(shownId()).toBe("second");
