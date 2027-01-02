@@ -1954,7 +1954,9 @@ as GitHub's page shows it waiting for its status,
 such as when Actions is off and its workflow never runs.
 Each tool a `code_scanning` rule waits on with no check run of its name reads `expected` too, but only while GitHub reads the pull request blocked, since a scan that passed leaves its check and its merge protection shows only in that state.
 An `expected` check is also `manual`: it holds the change, the checks cell words it as required and not reported, and nothing runs for the check watch to wait on, so `check_change` and the merge card's checks hold tell the crewmate to read once more if it may still start, else to report it, and an absence declaration never passes it.
-A failed check run or status that no `required_status_checks` rule, `code_scanning` rule or that protection names carries `notRequired` (#4016), which the check watch's early wake names ("The check watch").
+A failed check run or status that no `required_status_checks` rule,
+`code_scanning` rule or that protection names carries `notRequired` (#4016),
+which the check watch's early wake names ("The check watch").
 Nothing is marked on a pushed branch with no pull request,
 where GitHub does not say what the branch requires,
 or on a jobless run's row,
