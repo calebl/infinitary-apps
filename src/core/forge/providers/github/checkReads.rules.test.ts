@@ -564,10 +564,27 @@ describe("a failed check no rule on the base branch requires", () => {
     expect(reading.items.filter((check) => check.notRequired)).toEqual([]);
   });
 
+  it("marks no failed check a code scanning rule on the base branch waits for", async () => {
+    const { forge } = await github({
+      mergeableState: "blocked",
+      checkRuns: [lintPassed, codeqlCheck("failure")],
+      statuses: [reviewBot],
+      workflowRuns: [codeqlRun("failure")],
+      branchRules: codeScanning,
+    });
+    expect(marks((await forge.checks(CHANGE)).items)).toEqual([
+      { name: "lint", notRequired: undefined },
+      { name: "CodeQL", notRequired: undefined },
+      { name: "review-bot", notRequired: true },
+    ]);
+  });
+
   it("marks no check that passed or still runs", async () => {
     const { forge } = await github({
       ...rulesAndProtection,
       checkRuns: [
+        // A required check that failed, so the passed and running ones are read against the rules.
+        failed(9102, "build"),
         lintPassed,
         {
           ...lintPassed,
