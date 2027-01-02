@@ -142,6 +142,12 @@ export type ForgeCheck = {
    */
   failureAllowed?: boolean;
   /**
+   * A failed check of a pull request that no rule on its base branch requires, where the host
+   * says what that branch requires (#4016): it does not hold the merge where the project lives,
+   * though the merge card still holds for it as for any failed check. Only GitHub reads it.
+   */
+  notRequired?: true;
+  /**
    * A `pending` check its CI has not started: it waits in the CI's own
    * queue, such as a GitHub run a concurrency group holds, a GitLab job
    * `created`, `pending` or `waiting_for_resource`, or a Bitbucket pipeline

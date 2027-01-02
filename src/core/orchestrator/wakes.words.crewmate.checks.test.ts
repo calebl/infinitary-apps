@@ -182,6 +182,36 @@ const CASES: WordsCases<CrewmateChecksWakeKind> = {
         "The first failed check on PR #1061 was seen while others are still running: critical-path (failure). Read its log and diagnose it. The app wakes you again when the checks finish; end your turn instead of calling infinitary-change-axi check again.",
     },
     {
+      name: "the first failure of a check no rule on the base branch requires (#4016)",
+      wake: {
+        facts: {
+          kind: "checks-settled",
+          outcome: "first-failure",
+          change: "PR #1061",
+          checks: [{ name: "review-bot", state: "failure", notRequired: true }],
+        },
+      },
+      words:
+        "The first failed check on PR #1061 was seen while others are still running: review-bot (failure). Read its log and diagnose it. No rule on the base branch requires review-bot, so it does not hold the merge where the project lives; a failed check still holds the merge card until it has your diagnosis or fails on the default branch too. The app wakes you again when the checks finish; end your turn instead of calling infinitary-change-axi check again.",
+    },
+    {
+      name: "the first failures, a required check beside two no rule requires (#4016)",
+      wake: {
+        facts: {
+          kind: "checks-settled",
+          outcome: "first-failure",
+          change: "PR #1061",
+          checks: [
+            { name: "critical-path", state: "failure" },
+            { name: "review-bot", state: "failure", notRequired: true },
+            { name: "coverage", state: "cancelled", notRequired: true },
+          ],
+        },
+      },
+      words:
+        "The first failed check on PR #1061 was seen while others are still running: critical-path (failure), review-bot (failure), coverage (cancelled). Read its log and diagnose it. No rule on the base branch requires review-bot, coverage, so they do not hold the merge where the project lives; a failed check still holds the merge card until it has your diagnosis or fails on the default branch too. The app wakes you again when the checks finish; end your turn instead of calling infinitary-change-axi check again.",
+    },
+    {
       name: "the first failure, unnamed",
       wake: { facts: { kind: "checks-settled", outcome: "first-failure", head: "4be7c1d90a2f" } },
       words:

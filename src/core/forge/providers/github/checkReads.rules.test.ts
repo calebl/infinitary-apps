@@ -35,6 +35,8 @@ type Scenario = {
   branchRules?: unknown[];
   /** The checks the branch's own classic protection requires. */
   protects?: string[];
+  /** `GET /branches/main` answers 404, so GitHub does not say what the branch requires. */
+  branchUnread?: true;
   /** `GET /actions/jobs/<id>` by the job's id; one left out answers 404. */
   jobs?: Record<number, unknown>;
 };
@@ -150,7 +152,7 @@ async function github(scenario: Scenario) {
       scenario.branchRules
     )
       json(scenario.branchRules);
-    else if (req.method === "GET" && path === `${PROJECT}/branches/main`)
+    else if (req.method === "GET" && path === `${PROJECT}/branches/main` && !scenario.branchUnread)
       json({
         name: "main",
         protection: { required_status_checks: { contexts: scenario.protects ?? [] } },
@@ -500,5 +502,85 @@ describe("checks GitHub holds a pull request for without a check run or status (
     expect(refusal).toContain(
       "The project's host reads this pull request blocked, and nothing in the reading explains it, so the reading may be incomplete",
     );
+  });
+});
+
+// Issue #4016: the early wake for a failed check says when the base branch's rules do not require
+// it, which only a reading that knows what the branch requires can tell.
+describe("a failed check no rule on the base branch requires", () => {
+  const failed = (id: number, name: string) => ({
+    ...lintPassed,
+    id,
+    name,
+    conclusion: "failure",
+  });
+  const reviewBot = {
+    state: "failure",
+    context: "review-bot",
+    created_at: "2026-12-18T20:01:00Z",
+    updated_at: "2026-12-18T20:02:00Z",
+  };
+  const rulesAndProtection = {
+    mergeableState: "blocked",
+    checkRuns: [failed(9101, "CodeQL"), failed(9102, "build"), failed(9103, "lint")],
+    statuses: [reviewBot],
+    workflowRuns: [],
+    branchRules: requiresCodeql,
+    protects: ["build"],
+  };
+  const marks = (items: { name: string; notRequired?: true }[]) =>
+    items.map(({ name, notRequired }) => ({ name, notRequired }));
+
+  it("marks each failed check run and status that neither a rule set nor the branch protection names", async () => {
+    const { forge } = await github(rulesAndProtection);
+    const reading = await forge.checks(CHANGE);
+    expect(reading.complete).toBe(true);
+    expect(marks(reading.items)).toEqual([
+      { name: "CodeQL", notRequired: undefined },
+      { name: "build", notRequired: undefined },
+      { name: "lint", notRequired: true },
+      { name: "review-bot", notRequired: true },
+    ]);
+  });
+
+  it("marks nothing where GitHub does not say what the branch requires", async () => {
+    const { forge } = await github({ ...rulesAndProtection, branchUnread: true });
+    const reading = await forge.checks(CHANGE);
+    expect(reading.items.filter((check) => check.notRequired)).toEqual([]);
+    expect(reading.items.map(({ name, state }) => ({ name, state }))).toEqual([
+      { name: "CodeQL", state: "failure" },
+      { name: "build", state: "failure" },
+      { name: "lint", state: "failure" },
+      { name: "review-bot", state: "failure" },
+    ]);
+  });
+
+  it("marks nothing on a pushed branch with no pull request, whose batch's pull request has the base branch", async () => {
+    const { forge } = await github(rulesAndProtection);
+    const reading = await forge.checks({ branch: BRANCH, headSha: HEAD, url: null });
+    expect(reading.items.map(({ name }) => name)).toEqual(
+      expect.arrayContaining(["CodeQL", "build", "lint", "review-bot"]),
+    );
+    expect(reading.items.filter((check) => check.notRequired)).toEqual([]);
+  });
+
+  it("marks no check that passed or still runs", async () => {
+    const { forge } = await github({
+      ...rulesAndProtection,
+      checkRuns: [
+        lintPassed,
+        {
+          ...lintPassed,
+          id: 9104,
+          name: "docs",
+          status: "in_progress",
+          conclusion: null,
+          completed_at: null,
+        },
+      ],
+      statuses: [{ ...reviewBot, state: "pending" }],
+    });
+    const reading = await forge.checks(CHANGE);
+    expect(reading.items.filter((check) => check.notRequired)).toEqual([]);
   });
 });

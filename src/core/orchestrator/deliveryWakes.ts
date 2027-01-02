@@ -248,7 +248,14 @@ export type DeliveryFacts =
       /** passed: how many checks completed. */
       count?: number;
       /** failed: the red checks; not-green: the ones that did not pass; timed-out: the ones still running. */
-      checks?: { name: string; state: string; manual?: boolean; expected?: boolean }[];
+      checks?: {
+        name: string;
+        state: string;
+        manual?: boolean;
+        expected?: boolean;
+        /** A failed check no rule on the base branch requires, which the first-failure wake says. */
+        notRequired?: true;
+      }[];
       /** timed-out: how long the host watched. */
       waitedMs?: number;
       /** timed-out: how much of that the run waited in its CI's queue, by the app's reads. */
@@ -1007,6 +1014,19 @@ export function manualHoldWords(checks: readonly { name: string; expected?: bool
   return words.join(" ");
 }
 
+/**
+ * What the early wake adds for its failed checks no rule on the base branch requires (#4016).
+ * It still asks for their diagnosis: the merge card holds for any failed check until it has one
+ * or fails on the default branch too (docs/delivery-rigor.md, "Check facts and declarations").
+ */
+function notRequiredWords(checks: readonly { name: string; notRequired?: true }[]): string {
+  const names = checks.filter((check) => check.notRequired).map((check) => check.name);
+  if (names.length === 0) return "";
+  const one = names.length === 1;
+  // i18n-exempt: a wake served to the agent, never shown to a person
+  return ` No rule on the base branch requires ${names.join(", ")}, so ${one ? "it does" : "they do"} not hold the merge where the project lives; a failed check still holds the merge card until it has your diagnosis or fails on the default branch too.`;
+}
+
 /** The check watch's steer, in the crewmate's words (docs/forge.md, "The check watch"). */
 export const CHECK_OBSERVATIONS_LEAD = "New check observations for";
 
@@ -1042,7 +1062,7 @@ function renderChecksSettled(facts: ChecksSettledFacts): string {
       return `The checks on ${change} finished${head}: ${named || "no checks reported"}. Judge the work from these facts and your delivery guidance${facts.approval ? "." : "; offer its merge when ready."}`;
     }
     case "first-failure":
-      return `The first failed check on ${change} was seen while others are still running${head}: ${named || "a check failed"}. Read its log and diagnose it. The app wakes you again when the checks finish; end your turn instead of calling ${appTool("check_change")} again.`;
+      return `The first failed check on ${change} was seen while others are still running${head}: ${named || "a check failed"}. Read its log and diagnose it.${notRequiredWords(facts.checks ?? [])} The app wakes you again when the checks finish; end your turn instead of calling ${appTool("check_change")} again.`;
     case "passed":
     case "failed":
     case "not-green":

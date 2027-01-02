@@ -1,5 +1,5 @@
 import { BATCH_BRANCH_PREFIX } from "@shared/batches";
-import { checkSnapshotSummary, noCheckRan } from "@shared/checkSnapshot";
+import { checkSnapshotSummary, isRedCheckState, noCheckRan } from "@shared/checkSnapshot";
 import {
   awaitingWorkflows,
   type HostWorkflow,
@@ -262,6 +262,8 @@ export class GitHubChecks {
         };
       }),
     ];
+    // A pushed branch has no base branch of its own: its batch's pull request has one.
+    if (change.number !== undefined) await markNotRequired(read, requiredNames);
     read.push(...jobless(scoped, runs.items));
     // The checks no workflow owns, before the rows below that stand for one not reported yet.
     const unowned = change.batch
@@ -1172,6 +1174,24 @@ export class GitHubChecks {
       listed.items.filter((job) => job.run_id === run && neverStarted(job)).map((job) => job.id),
     );
   }
+}
+
+/**
+ * Marks each failed check run or status that the base branch's rules and protection do not name
+ * (`ForgeCheck.notRequired`, #4016), once GitHub says what the branch requires. A jobless run's
+ * row is never marked: it is named after its workflow, which no rule names, while the jobs a rule
+ * requires never reported.
+ */
+async function markNotRequired(
+  read: ForgeCheck[],
+  requiredNames: () => Promise<string[] | undefined>,
+): Promise<void> {
+  if (!read.some((check) => isRedCheckState(check.state))) return;
+  const required = await requiredNames();
+  if (required === undefined) return;
+  for (const [index, check] of read.entries())
+    if (isRedCheckState(check.state) && !required.includes(check.name))
+      read[index] = { ...check, notRequired: true };
 }
 
 /**
