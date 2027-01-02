@@ -505,9 +505,9 @@ describe("checks GitHub holds a pull request for without a check run or status (
   });
 });
 
-// Issue #4016: the early wake for a failed check says when the base branch's rules do not require
+// Issue #4016: the early wake for a failed check says when no rule on the base branch names
 // it, which only a reading that knows what the branch requires can tell.
-describe("a failed check no rule on the base branch requires", () => {
+describe("a failed check no rule on the base branch names as required", () => {
   const failed = (id: number, name: string) => ({
     ...lintPassed,
     id,
@@ -569,6 +569,59 @@ describe("a failed check no rule on the base branch requires", () => {
       { name: "build", state: "failure" },
       { name: "lint", state: "failure" },
       { name: "review-bot", state: "failure" },
+    ]);
+  });
+
+  // Such a rule can hold the pull request on a check it does not name, as a required workflow does
+  // with a failed job.
+  it.each([
+    [
+      "a workflows rule",
+      {
+        type: "workflows",
+        parameters: { workflows: [{ path: ".github/workflows/ci.yml", repository_id: 1 }] },
+      },
+    ],
+    [
+      "a required_deployments rule",
+      {
+        type: "required_deployments",
+        parameters: { required_deployment_environments: ["staging"] },
+      },
+    ],
+    ["a code_quality rule", { type: "code_quality", parameters: { severity: "errors" } }],
+    ["a kind of rule the reader does not know", { type: "rule_github_adds_later" }],
+  ])("marks nothing where the base branch has %s", async (_, rule) => {
+    const { forge } = await github({
+      ...rulesAndProtection,
+      branchRules: [...requiresCodeql, rule],
+    });
+    const reading = await forge.checks(CHANGE);
+    expect(reading.complete).toBe(true);
+    expect(reading.items.filter((check) => check.notRequired)).toEqual([]);
+    expect(reading.items.map(({ name, state }) => ({ name, state }))).toEqual([
+      { name: "CodeQL", state: "failure" },
+      { name: "build", state: "failure" },
+      { name: "lint", state: "failure" },
+      { name: "review-bot", state: "failure" },
+    ]);
+  });
+
+  it("still marks where the base branch's other rules hold no check", async () => {
+    const { forge } = await github({
+      ...rulesAndProtection,
+      branchRules: [
+        ...requiresCodeql,
+        { type: "pull_request", parameters: { required_approving_review_count: 1 } },
+        { type: "non_fast_forward" },
+        { type: "merge_queue", parameters: { merge_method: "SQUASH" } },
+      ],
+    });
+    expect(marks((await forge.checks(CHANGE)).items)).toEqual([
+      { name: "CodeQL", notRequired: undefined },
+      { name: "build", notRequired: undefined },
+      { name: "lint", notRequired: true },
+      { name: "review-bot", notRequired: true },
     ]);
   });
 

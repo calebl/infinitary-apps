@@ -269,9 +269,10 @@ export class GitHubChecks {
         // For a pull request, requiredNames reads the base branch's rules into `rules` before it
         // answers with a list.
         const ruleSets = await rules;
-        // A list GitHub refused or cut short reads as no rules, which is no proof that no rule
-        // requires a check (#4016).
-        if (ruleSets?.unread) return undefined;
+        // A list GitHub refused or cut short reads as no rules, and a rule such as one requiring
+        // workflows to pass holds checks it does not name: neither proves that no rule requires a
+        // check (#4016).
+        if (ruleSets?.unread || ruleSets?.unnamedHolds) return undefined;
         return required && [...required, ...(ruleSets?.codeScanning ?? [])];
       });
     read.push(...jobless(scoped, runs.items));
@@ -1188,7 +1189,8 @@ export class GitHubChecks {
 
 /**
  * Marks each failed check run or status that the base branch's rules and protection do not name
- * (`ForgeCheck.notRequired`, #4016), once GitHub says in full what the branch requires.
+ * (`ForgeCheck.notRequired`, #4016), once GitHub says in full what the branch requires and no rule
+ * there holds checks it does not name.
  * `heldNames` also names the tools a code scanning rule waits for, whose failed check can hold the
  * pull request too (#1939). A jobless run's row is never marked: it is named after its workflow,
  * which no rule names, while the jobs a rule requires never reported.
