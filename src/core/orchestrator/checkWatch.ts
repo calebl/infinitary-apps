@@ -136,7 +136,7 @@ export type WatchedCheck = {
   state: string;
   manual?: boolean;
   expected?: boolean;
-  /** A failed check no rule on the base branch requires (`ForgeCheck.notRequired`). */
+  /** A failed check no rule on the base branch names as required (`ForgeCheck.notRequired`). */
   notRequired?: true;
   /** A `pending` check its CI has not started (`@shared/checkSnapshot`'s `queued`). */
   queued?: true;

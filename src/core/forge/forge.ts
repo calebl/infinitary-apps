@@ -142,9 +142,10 @@ export type ForgeCheck = {
    */
   failureAllowed?: boolean;
   /**
-   * A failed check of a pull request that no rule on its base branch requires, where the host
-   * says what that branch requires (#4016): it does not hold the merge where the project lives,
-   * though the merge card still holds for it as for any failed check. Only GitHub reads it.
+   * A failed check of a pull request that no rule on its base branch names as required, where the
+   * host says in full what that branch requires (#4016). A required check that depends on it, such
+   * as a job that `needs` it, can still hold the merge, and the merge card holds for it as for any
+   * failed check. Only GitHub reads it.
    */
   notRequired?: true;
   /**

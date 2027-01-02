@@ -810,7 +810,7 @@ describe('the host\'s check watch (docs/forge.md, "The check watch")', () => {
     readonly hasChecks;
     headSha = "cafe0001feedbeef";
     states: ForgeCheckState[] = ["pending", "pending"];
-    /** The checks no rule on the base branch requires, as GitHub's reading marks a failed one. */
+    /** The checks no rule on the base branch names as required, as GitHub's reading marks a failed one. */
     notRequired = new Set<string>();
     /** Every read of the checks, by anyone: the crewmate's, the watch's. */
     checkReads = 0;
@@ -1047,7 +1047,7 @@ describe('the host\'s check watch (docs/forge.md, "The check watch")', () => {
     expect(record.delivery?.ciRounds ?? 0).toBe(0);
   });
 
-  it("says in the early wake that no rule on the base branch requires the failed check, and still asks for its diagnosis (#4016)", async () => {
+  it("says in the early wake that no rule on the base branch names the failed check as required, and still asks for its diagnosis (#4016)", async () => {
     const { crewmate, forge, at } = await waiting();
     forge.notRequired.add("lint");
     const prompts = crewmate.promptCalls.length;
@@ -1070,7 +1070,7 @@ describe('the host\'s check watch (docs/forge.md, "The check watch")', () => {
     const woke = crewmate.promptCalls.at(-1);
     expect(woke).toContain("lint (failure). Read its log and diagnose it.");
     expect(woke).toContain(
-      "No rule on the base branch requires lint, so it does not hold the merge where the project lives;",
+      "No rule on the base branch names lint as required, though a required check that depends on it can still hold the merge;",
     );
   });
 

@@ -5426,8 +5426,9 @@ The design follows the firstmate repo's PR poll: a watcher that is not a model, 
   A reading the crewmate takes itself that finds the checks finished ends the watch (it already knows); the merge card gate's does not, so the crewmate still hears.
 - **Two wakes at most** for one head, each a `checks-settled` steer on the crewmate's own lane, the supervisor's, through the ordinary steer path (it resumes an idle task).
   The first is `first-failure`, naming each red check, while others are still running.
-  On GitHub it also names those no rule on the pull request's base branch requires (`notRequired`; #4016):
-  they do not hold the merge where the project lives,
+  On GitHub it also names those no rule on the pull request's base branch names as required (`notRequired`; #4016),
+  saying that a required check that depends on them can still hold the merge,
+  such as a job that `needs` them and runs `always()`,
   and it still asks for their diagnosis,
   since the merge card holds for any failed check until it has one or fails on the default branch too.
   A read that first sees a failure and also sees the checks finished sends only the end wake.

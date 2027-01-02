@@ -253,7 +253,7 @@ export type DeliveryFacts =
         state: string;
         manual?: boolean;
         expected?: boolean;
-        /** A failed check no rule on the base branch requires, which the first-failure wake says. */
+        /** A failed check no rule on the base branch names as required, which the first-failure wake says. */
         notRequired?: true;
       }[];
       /** timed-out: how long the host watched. */
@@ -1015,16 +1015,18 @@ export function manualHoldWords(checks: readonly { name: string; expected?: bool
 }
 
 /**
- * What the early wake adds for its failed checks no rule on the base branch requires (#4016).
- * It still asks for their diagnosis: the merge card holds for any failed check until it has one
- * or fails on the default branch too (docs/delivery-rigor.md, "Check facts and declarations").
+ * What the early wake adds for its failed checks no rule on the base branch names as required
+ * (#4016). It says only what the rules name, since a required check that depends on one, such as
+ * a job that `needs` it and runs `always()`, still holds the merge. It still asks for their
+ * diagnosis: the merge card holds for any failed check until it has one or fails on the default
+ * branch too (docs/delivery-rigor.md, "Check facts and declarations").
  */
 function notRequiredWords(checks: readonly { name: string; notRequired?: true }[]): string {
   const names = checks.filter((check) => check.notRequired).map((check) => check.name);
   if (names.length === 0) return "";
   const one = names.length === 1;
   // i18n-exempt: a wake served to the agent, never shown to a person
-  return ` No rule on the base branch requires ${names.join(", ")}, so ${one ? "it does" : "they do"} not hold the merge where the project lives; a failed check still holds the merge card until it has your diagnosis or fails on the default branch too.`;
+  return ` No rule on the base branch names ${names.join(", ")} as required, though a required check that depends on ${one ? "it" : "them"} can still hold the merge; a failed check still holds the merge card until it has your diagnosis or fails on the default branch too.`;
 }
 
 /** The check watch's steer, in the crewmate's words (docs/forge.md, "The check watch"). */

@@ -182,7 +182,7 @@ const CASES: WordsCases<CrewmateChecksWakeKind> = {
         "The first failed check on PR #1061 was seen while others are still running: critical-path (failure). Read its log and diagnose it. The app wakes you again when the checks finish; end your turn instead of calling infinitary-change-axi check again.",
     },
     {
-      name: "the first failure of a check no rule on the base branch requires (#4016)",
+      name: "the first failure of a check no rule on the base branch names as required (#4016)",
       wake: {
         facts: {
           kind: "checks-settled",
@@ -192,10 +192,10 @@ const CASES: WordsCases<CrewmateChecksWakeKind> = {
         },
       },
       words:
-        "The first failed check on PR #1061 was seen while others are still running: review-bot (failure). Read its log and diagnose it. No rule on the base branch requires review-bot, so it does not hold the merge where the project lives; a failed check still holds the merge card until it has your diagnosis or fails on the default branch too. The app wakes you again when the checks finish; end your turn instead of calling infinitary-change-axi check again.",
+        "The first failed check on PR #1061 was seen while others are still running: review-bot (failure). Read its log and diagnose it. No rule on the base branch names review-bot as required, though a required check that depends on it can still hold the merge; a failed check still holds the merge card until it has your diagnosis or fails on the default branch too. The app wakes you again when the checks finish; end your turn instead of calling infinitary-change-axi check again.",
     },
     {
-      name: "the first failures, a required check beside two no rule requires (#4016)",
+      name: "the first failures, a required check beside two no rule names as required (#4016)",
       wake: {
         facts: {
           kind: "checks-settled",
@@ -209,7 +209,7 @@ const CASES: WordsCases<CrewmateChecksWakeKind> = {
         },
       },
       words:
-        "The first failed check on PR #1061 was seen while others are still running: critical-path (failure), review-bot (failure), coverage (cancelled). Read its log and diagnose it. No rule on the base branch requires review-bot, coverage, so they do not hold the merge where the project lives; a failed check still holds the merge card until it has your diagnosis or fails on the default branch too. The app wakes you again when the checks finish; end your turn instead of calling infinitary-change-axi check again.",
+        "The first failed check on PR #1061 was seen while others are still running: critical-path (failure), review-bot (failure), coverage (cancelled). Read its log and diagnose it. No rule on the base branch names review-bot, coverage as required, though a required check that depends on them can still hold the merge; a failed check still holds the merge card until it has your diagnosis or fails on the default branch too. The app wakes you again when the checks finish; end your turn instead of calling infinitary-change-axi check again.",
     },
     {
       name: "the first failure, unnamed",
