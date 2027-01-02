@@ -5,9 +5,10 @@ import { allowanceResetOf, isSignInForgeFailure, isTransientForgeFailure } from 
  * (`GET /rules/branches/{branch}`, readable with read access): each status
  * check context a `required_status_checks` rule names, and each tool a
  * `code_scanning` rule waits on. A branch protection rule is no rule set, so
- * its required checks are not here.
+ * its required checks are not here. `unread` marks a list GitHub refused, does
+ * not know or cut short, which reads as no rules.
  */
-export type BranchCheckRules = { required: string[]; codeScanning: string[] };
+export type BranchCheckRules = { required: string[]; codeScanning: string[]; unread?: true };
 
 type RuleJson = {
   type?: string;
@@ -17,7 +18,7 @@ type RuleJson = {
   };
 };
 
-const NONE: BranchCheckRules = { required: [], codeScanning: [] };
+const NONE: BranchCheckRules = { required: [], codeScanning: [], unread: true };
 
 /**
  * `pages` is the forge's own paged GET. A list GitHub refuses, does not

@@ -1959,6 +1959,7 @@ A failed check run or status that no `required_status_checks` rule,
 which the check watch's early wake names ("The check watch").
 Nothing is marked on a pushed branch with no pull request,
 where GitHub does not say what the branch requires,
+where it refuses or cuts short the branch's rules list (`unread`),
 or on a jobless run's row,
 which is named after its workflow while the jobs a rule requires never reported.
 A rules list GitHub refuses or cuts short reads as no rules, and a branch it refuses names no protection, so a reading can miss what holds a pull request.

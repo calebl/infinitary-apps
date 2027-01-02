@@ -555,6 +555,23 @@ describe("a failed check no rule on the base branch requires", () => {
     ]);
   });
 
+  // A list GitHub refused or cut short reads as no rules, which cannot tell that a rule does not
+  // require a check.
+  it.each([
+    ["does not answer", undefined],
+    ["cuts short", Array.from({ length: 100 }, () => requiresCodeql[0])],
+  ])("marks nothing where GitHub %s the base branch's rules list", async (_, branchRules) => {
+    const { forge } = await github({ ...rulesAndProtection, branchRules });
+    const reading = await forge.checks(CHANGE);
+    expect(reading.items.filter((check) => check.notRequired)).toEqual([]);
+    expect(reading.items.map(({ name, state }) => ({ name, state }))).toEqual([
+      { name: "CodeQL", state: "failure" },
+      { name: "build", state: "failure" },
+      { name: "lint", state: "failure" },
+      { name: "review-bot", state: "failure" },
+    ]);
+  });
+
   it("marks nothing on a pushed branch with no pull request, whose batch's pull request has the base branch", async () => {
     const { forge } = await github(rulesAndProtection);
     const reading = await forge.checks({ branch: BRANCH, headSha: HEAD, url: null });
